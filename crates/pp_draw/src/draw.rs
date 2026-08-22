@@ -74,6 +74,20 @@ impl<'window> Renderer<'window> {
                 engine_ink.draw_piece_mesh_for_material(ctx, render_pass, mesh, &id);
             });
         });
+        // The tab paper, then the ink bled onto it, then everything else. Both
+        // the ink and the lines over it are translucent, so unlike the rest of
+        // this function the order here is what decides the result and not just
+        // which draw won the depth test - paper first, then ink onto paper, then
+        // lines onto ink.
+        draw_cache.meshes.values().for_each(|mesh| {
+            engine_ink.draw_piece_flap_fill(ctx, render_pass, mesh);
+        });
+        draw_cache.materials.iter().for_each(|(id, mat)| {
+            mat.bind(render_pass);
+            draw_cache.meshes.values().for_each(|mesh| {
+                engine_ink.draw_piece_mesh_overink_for_material(ctx, render_pass, mesh, &id);
+            });
+        });
         draw_cache.meshes.values().for_each(|mesh| {
             engine_ink.draw_piece_mesh(ctx, selection_mode, render_pass, mesh);
         });

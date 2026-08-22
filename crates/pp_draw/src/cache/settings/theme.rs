@@ -80,8 +80,11 @@ pub struct ThemeSizesUniform {
     stroke_scale: f32,
     /// [`ThemeOverrides::selection`], as a boolean.
     selection: f32,
+    /// Read as a boolean by `flap_overink.wgsl`; every other shader ignores it.
+    /// Not a [`ThemeOverrides`] field - print bleeds tabs iff the user asked it to.
+    overink: f32,
     /// Pads the struct out to the 16-byte alignment `ThemeColorsUniform` needs.
-    _pad: [f32; 2],
+    _pad: [f32; 1],
 }
 
 impl ThemeSizesUniform {
@@ -94,7 +97,8 @@ impl ThemeSizesUniform {
             fold_lines: if value.fold_lines { 1.0 } else { 0.0 },
             stroke_scale: k,
             selection: if overrides.selection { 1.0 } else { 0.0 },
-            _pad: [0.0; 2],
+            overink: if value.overink { 1.0 } else { 0.0 },
+            _pad: [0.0; 1],
         }
     }
 }
@@ -152,4 +156,3 @@ define_theme_colors_gpu! {
     ink,
     padding
 }
-

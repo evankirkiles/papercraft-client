@@ -21,6 +21,10 @@ pub(crate) struct MaterialGPUVBORange {
     /// This material's range of elements in the IBO for piecewise VBOs
     /// A missing entry indicates that the piece doesn't use the given material.
     pub piece_ranges: HashMap<id::FaceId, Range<u32>>,
+    /// This material's range of *instances* in the overink VBO, per piece. Keyed
+    /// separately from `piece_ranges` because that buffer is indexed per loop
+    /// while this one holds one instance per glue tab.
+    pub overink_ranges: HashMap<id::FaceId, Range<u32>>,
 }
 
 /// All the possible VBOs a mesh might need to use.
@@ -38,6 +42,9 @@ pub struct MeshGPUVBOs {
     pub edge_idx: gpu::VertBuf,
     pub edge_flags: gpu::VertBuf,
     pub edge_flap: gpu::VertBuf,
+    /// One instance per glue tab, sorted by material. Only the piecewise VBOs
+    /// use it - tabs only exist once a piece has been cut out.
+    pub flap_overink: gpu::VertBuf,
 
     // For per-material indexing
     pub mat_indices: gpu::IndexBuf,
@@ -55,6 +62,7 @@ impl MeshGPUVBOs {
             edge_idx: gpu::VertBuf::new(format!("{label}.edge_idx")),
             edge_flags: gpu::VertBuf::new(format!("{label}.edge_flags")),
             edge_flap: gpu::VertBuf::new(format!("{label}.edge_flap")),
+            flap_overink: gpu::VertBuf::new(format!("{label}.flap_overink")),
             mat_indices: gpu::IndexBuf::new(format!("{label}.mat_indices")),
         }
     }
@@ -131,6 +139,13 @@ impl MeshGPU {
             vbo::piece_edge_flap(ctx, mesh, &mut self.vbo_pieces.edge_flap);
             // Material slot IBOs
             let ranges = &mut self.mat_ranges;
+            vbo::piece_flap_overink(
+                ctx,
+                mesh,
+                default_mat,
+                &mut self.vbo_pieces.flap_overink,
+                ranges,
+            );
             ibo::mat_indices(ctx, mesh, default_mat, &mut self.vbo.mat_indices, ranges);
             ibo::piece_mat_indices(
                 ctx,
@@ -149,6 +164,14 @@ impl MeshGPU {
         }
         if elem_dirty.intersects(MeshElementType::FLAPS) {
             vbo::piece_edge_flap(ctx, mesh, &mut self.vbo_pieces.edge_flap);
+            // A flap that moved sides bleeds its new face's ink, not its old one's
+            vbo::piece_flap_overink(
+                ctx,
+                mesh,
+                default_mat,
+                &mut self.vbo_pieces.flap_overink,
+                &mut self.mat_ranges,
+            );
             // Moving a flap to the other side of a cut moves its HAS_FLAP flag too
             vbo::piece_edge_flags(ctx, m_id, mesh, selection, &mut self.vbo_pieces.edge_flags);
         }
@@ -174,6 +197,13 @@ impl MeshGPU {
             vbo::piece_edge_flags(ctx, m_id, mesh, selection, &mut self.vbo_pieces.edge_flags);
             // Material slot IBOs
             let ranges = &mut self.mat_ranges;
+            vbo::piece_flap_overink(
+                ctx,
+                mesh,
+                default_mat,
+                &mut self.vbo_pieces.flap_overink,
+                ranges,
+            );
             ibo::piece_mat_indices(
                 ctx,
                 mesh,
@@ -586,6 +616,87 @@ impl MeshGPU {
         self.pieces.values().for_each(|piece| {
             piece.bind(render_pass);
             render_pass.draw(0..24, piece.range.clone());
+        })
+    }
+
+    /// One instance per glue tab: the four trapezoid corners, then the UVs at
+    /// the two ends of its base edge. `FlapOverinkInfo` in `extract`.
+    ///
+    /// Unlike the flap layouts this is self-contained rather than assembled from
+    /// the shared edge buffers, because it is sorted by material rather than by
+    /// piece loop.
+    pub const BATCH_BUFFER_LAYOUT_FLAP_OVERINK: &[wgpu::VertexBufferLayout<'static>] = &[
+        wgpu::VertexBufferLayout {
+            array_stride: wgpu::VertexFormat::Float32x2.size(),
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x2,
+                offset: 0,
+                shader_location: 0,
+            }],
+        },
+        wgpu::VertexBufferLayout {
+            array_stride: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size() * 4
+                + MeshGPUVBOs::VERTEX_FORMAT_UV.size() * 2,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &[
+                wgpu::VertexAttribute {
+                    format: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS,
+                    offset: 0,
+                    shader_location: 1,
+                },
+                wgpu::VertexAttribute {
+                    format: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS,
+                    offset: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size(),
+                    shader_location: 2,
+                },
+                wgpu::VertexAttribute {
+                    format: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS,
+                    offset: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size() * 2,
+                    shader_location: 3,
+                },
+                wgpu::VertexAttribute {
+                    format: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS,
+                    offset: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size() * 3,
+                    shader_location: 4,
+                },
+                wgpu::VertexAttribute {
+                    format: MeshGPUVBOs::VERTEX_FORMAT_UV,
+                    offset: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size() * 4,
+                    shader_location: 5,
+                },
+                wgpu::VertexAttribute {
+                    format: MeshGPUVBOs::VERTEX_FORMAT_UV,
+                    offset: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size() * 4
+                        + MeshGPUVBOs::VERTEX_FORMAT_UV.size(),
+                    shader_location: 6,
+                },
+            ],
+        },
+    ];
+
+    /// Draws the overink of every tab on `material_id`'s faces, one piece bind
+    /// at a time, mirroring [`Self::draw_piece_material_surface`].
+    pub fn draw_piece_flap_overink(
+        &self,
+        ctx: &gpu::Context,
+        render_pass: &mut wgpu::RenderPass,
+        material_id: &MaterialId,
+    ) {
+        if self.pieces.is_empty() {
+            return;
+        };
+        let Some(material) = self.mat_ranges.get(*material_id) else {
+            return;
+        };
+        if material.overink_ranges.is_empty() {
+            return;
+        }
+        render_pass.set_vertex_buffer(0, ctx.shared.buffers.rect.slice(..));
+        render_pass.set_vertex_buffer(1, self.vbo_pieces.flap_overink.slice());
+        material.overink_ranges.iter().for_each(|(p_id, range)| {
+            self.pieces.get(p_id).unwrap().bind(render_pass);
+            render_pass.draw(0..4, range.clone());
         })
     }
 

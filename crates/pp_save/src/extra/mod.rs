@@ -34,12 +34,21 @@ pub struct PapercraftMeshExtra {
     pub scale: Option<f32>,
 }
 
+/// The `extras` payload at the GLTF root, mirroring [`MeshExtras`] one level up.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct RootExtras {
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub papercraft: Option<PapercraftExtra>,
+}
+
 /// Custom data for the papercraft unfolding system, stored inside the save file
 /// GLTF under the `extras` attribute at the `root`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct PapercraftExtra {
-    /// An array of pages (used in the print layout).
+    /// The document's page setup: sheet size and margins. Absent on save files
+    /// written before this was stored, which fall back to the defaults.
     #[serde(default)]
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub pages: Vec<page::SavePage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub print: Option<pp_core::print::PrintLayoutSettings>,
 }

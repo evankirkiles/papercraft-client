@@ -53,6 +53,28 @@ pub struct EdgeFlapInfo {
     pub flags: u32,
 }
 
+/// One glue tab's worth of overink: the trapezoid to bleed into, and the UVs of
+/// the two ends of its base edge.
+///
+/// The corners duplicate what `EdgeFlapInfo` and the edge positions VBO already
+/// carry. That is deliberate: those buffers run in piece-loop order, while this
+/// one is sorted by material so a whole material's tabs can be drawn against one
+/// texture bind. Only tabs which actually exist get an entry, so there is no
+/// EXISTS flag here - a missing tab is simply absent.
+///
+/// The bleed is constant in the outward direction, so two UVs are enough for all
+/// four corners; see [`pp_core::mesh::Mesh::piece_flap_seam_uvs`].
+#[repr(C)]
+#[derive(Debug, Default, Copy, Clone, bytemuck::Zeroable, bytemuck::Pod)]
+pub struct FlapOverinkInfo {
+    pub v0: [f32; 3],
+    pub v1: [f32; 3],
+    pub top0: [f32; 3],
+    pub top1: [f32; 3],
+    pub uv0: [f32; 2],
+    pub uv1: [f32; 2],
+}
+
 /// Helper functions for extracting VBOs from a Mesh
 pub mod vbo {
     use cgmath::{EuclideanSpace, Transform};
@@ -60,13 +82,16 @@ pub mod vbo {
         id::{self, EdgeId, Id, LoopId},
         mesh::edge::FLAT_EDGE_ANGLE_EPSILON,
         select::SelectionActiveElement,
-        MeshId,
+        MaterialId, MeshId,
     };
-    use slotmap::Key;
+    use slotmap::{Key, SecondaryMap};
 
-    use crate::{cache::mesh::extract::EdgeFlags, gpu};
+    use crate::{
+        cache::mesh::{extract::EdgeFlags, MaterialGPUVBORange},
+        gpu,
+    };
 
-    use super::{EdgeFlapFlags, EdgeFlapInfo, VertFlags};
+    use super::{EdgeFlapFlags, EdgeFlapInfo, FlapOverinkInfo, VertFlags};
 
     /// Reloads the pos VBO from the mesh's data
     pub fn pos(ctx: &gpu::Context, mesh: &pp_core::mesh::Mesh, vbo: &mut gpu::VertBuf) {
@@ -375,6 +400,68 @@ pub mod vbo {
             })
             .collect();
         vbo.update(ctx, data.as_slice());
+    }
+
+    /// Extracts the overink instances - one per tab that exists - sorted so each
+    /// `(material, piece)` pair owns a contiguous run.
+    ///
+    /// Sorted rather than walked in piece order because the bleed samples a
+    /// texture, and the texture lives in the material bind group: the draw wants
+    /// to bind a material once and sweep its tabs, exactly as
+    /// `ibo::piece_mat_indices` arranges the surface tris.
+    ///
+    /// The material is the tab's *own* face's. A tab bleeds the ink already on
+    /// the paper it folds off, so it is that face's texture it has to sample.
+    pub fn piece_flap_overink(
+        ctx: &gpu::Context,
+        mesh: &pp_core::mesh::Mesh,
+        default_mat: &MaterialId,
+        vbo: &mut gpu::VertBuf,
+        mats: &mut SecondaryMap<MaterialId, MaterialGPUVBORange>,
+    ) {
+        let mut data: Vec<_> = mesh
+            .iter_pieces()
+            .flat_map(|p_id| {
+                let walker = mesh.iter_piece_faces_unfolded(*p_id);
+                let t = walker.t;
+                walker.flat_map(move |item| {
+                    mesh.iter_face_loops(item.f).filter_map(move |l_id| {
+                        let corners = mesh.piece_flap_corners(l_id, item.affine, t)?;
+                        let (uvs, m_id) = mesh.piece_flap_seam_uvs(l_id)?;
+                        Some((
+                            m_id.unwrap_or(*default_mat),
+                            *p_id,
+                            FlapOverinkInfo {
+                                v0: corners[0].into(),
+                                v1: corners[1].into(),
+                                top0: corners[3].into(),
+                                top1: corners[2].into(),
+                                uv0: uvs[0],
+                                uv1: uvs[1],
+                            },
+                        ))
+                    })
+                })
+            })
+            .collect();
+        data.sort_by(|(m_a, p_a, _), (m_b, p_b, _)| m_a.cmp(m_b).then(p_a.cmp(p_b)));
+
+        // Every material starts empty: a material whose tabs have all gone needs
+        // its stale range cleared, not left pointing into the new buffer.
+        mats.iter_mut().for_each(|(_, mat)| mat.overink_ranges.clear());
+        let mut i_prev: u32 = 0;
+        let mut prev: Option<(MaterialId, id::FaceId)> = None;
+        for ((m_id, p_id, _), i) in data.iter().zip(0u32..) {
+            if prev.is_some_and(|prev| prev != (*m_id, *p_id)) {
+                i_prev = i;
+            }
+            let m = mats.entry(*m_id).unwrap().or_default();
+            m.overink_ranges.insert(*p_id, i_prev..(i + 1));
+            prev = Some((*m_id, *p_id));
+        }
+
+        let instances: Vec<_> = data.into_iter().map(|(_, _, info)| info).collect();
+        vbo.update(ctx, instances.as_slice());
     }
 }
 

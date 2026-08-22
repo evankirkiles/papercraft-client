@@ -9,6 +9,10 @@ struct ThemeSizes {
   // Whether selected / active elements are highlighted at all. Off for
   // print, which must not bake transient editor state into the page.
   selection: f32,
+  // Whether glue tabs bleed the piece's ink out past the fold seam. Read by
+  // `flap_overink.wgsl`; every other shader carries the field only to keep this
+  // struct's layout matching `ThemeSizesUniform`.
+  overink: f32,
 };
 struct ThemeColors {
   background: vec4<f32>,
@@ -248,6 +252,34 @@ fn _fitted_scale(seg_len: f32, period: f32) -> f32 {
     return seg_len / (n * period);
 }
 
+// The gray every line in the piece view is drawn in.
+//
+// The piece view is the printed page, and on the page the lines are
+// instructions, not drawing: what you look at is the artwork, and a cut or a
+// fold only has to be findable with a knife in your hand. Drawn light they stay
+// findable and stop competing with the piece.
+//
+// A flat color rather than a faded one, so a line reads at one weight down its
+// whole length - over bare paper, over a tab's overink, over the artwork - and
+// prints as one predictable ink instead of as whatever it happened to sit on.
+//
+// Dark enough to follow with a knife, a good way short of the black the lines
+// used to be. `flaps.wgsl` draws tab outlines in the same gray; keep the two in
+// step.
+const PIECE_LINE_COLOR: vec3<f32> = vec3<f32>(0.3, 0.3, 0.3);
+
+// Tells whether this fold is one that lineless mode brings back as a ghost:
+// the seam a glue tab folds along, on a page where overink has just buried that
+// seam under the piece's own color.
+//
+// Only in lineless mode. Lined mode draws the seam anyway and has no reason to
+// make an exception for it.
+fn _ghosted_tab_seam(flags: u32) -> bool {
+    return theme.sizes.fold_lines < 0.5
+        && theme.sizes.overink > 0.5
+        && bool(flags & FLAG_HAS_FLAP);
+}
+
 // Tells whether a fragment falls on an inked part of the edge's fold pattern.
 fn _fold_visible(flags: u32, t: f32, seg_len: f32) -> bool {
     let lineless = theme.sizes.fold_lines < 0.5;
@@ -264,8 +296,12 @@ fn _fold_visible(flags: u32, t: f32, seg_len: f32) -> bool {
     if (bool(flags & FLAG_BOUNDARY) ||
         (bool(flags & FLAG_CUT) && !bool(flags & FLAG_HAS_FLAP))) { return true; }
 
-    // Lineless mode draws nothing but the silhouette
-    if (lineless) { return false; }
+    // Lineless mode draws nothing but the silhouette - except a ghosted tab
+    // seam, which falls through to the dash pattern it would have had in lined
+    // mode and is faded down by `fs_fold`. Overink covers that seam in the
+    // piece's own color, and with the line gone too there is nothing left to
+    // say where the tab folds.
+    if (lineless && !_ghosted_tab_seam(flags)) { return false; }
 
     // Mountain folds are a short even dash
     if (bool(flags & FLAG_MOUNTAIN)) {
@@ -292,5 +328,11 @@ fn _fold_visible(flags: u32, t: f32, seg_len: f32) -> bool {
 @fragment
 fn fs_fold(in: VertexOutput) -> @location(0) vec4<f32> {
     if (!_fold_visible(in.edge_flags, in.dash_t, in.seg_len)) { discard; }
-    return in.color;
+    var color = in.color;
+    // Selection highlights are the one thing here that isn't an instruction to
+    // the person holding the knife, so they keep their own color.
+    let highlighted = theme.sizes.selection > 0.0
+        && bool(in.edge_flags & (FLAG_SELECTED | FLAG_ACTIVE));
+    if (!highlighted) { color = vec4<f32>(PIECE_LINE_COLOR, color.a); }
+    return color;
 }

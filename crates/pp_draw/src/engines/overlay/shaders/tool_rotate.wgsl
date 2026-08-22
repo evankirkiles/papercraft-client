@@ -9,6 +9,10 @@ struct ThemeSizes {
   // Whether selected / active elements are highlighted at all. Off for
   // print, which must not bake transient editor state into the page.
   selection: f32,
+  // Whether glue tabs bleed the piece's ink out past the fold seam. Read by
+  // `flap_overink.wgsl`; every other shader carries the field only to keep this
+  // struct's layout matching `ThemeSizesUniform`.
+  overink: f32,
 };
 struct ThemeColors { 
   background: vec4<f32>,

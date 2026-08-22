@@ -2,7 +2,7 @@ use gltf::Gltf;
 use std::collections::HashMap;
 use thiserror::Error;
 
-use crate::{standard, SaveFile};
+use crate::{extra, standard, SaveFile};
 
 /// Possible errors that can occur while saving a file
 #[derive(Debug, Clone, Copy, Error)]
@@ -135,6 +135,15 @@ impl Saveable for pp_core::State {
                 textures,
                 images,
                 materials,
+                // The document's page setup rides at the root, alongside the
+                // per-mesh cuts and pieces stored on each mesh's own extras.
+                extras: serde_json::to_string(&extra::RootExtras {
+                    papercraft: Some(extra::PapercraftExtra {
+                        print: Some(extra::page::save_print_layout(self)),
+                    }),
+                })
+                .ok()
+                .and_then(|json| serde_json::value::RawValue::from_string(json).ok()),
                 ..Default::default()
             })?,
             blob: None,

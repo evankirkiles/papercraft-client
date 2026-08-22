@@ -213,6 +213,17 @@ export default function PageSettingsMenu() {
                 onCheckedChange={(checked) => engine?.set_fold_lines(checked)}
               />
             </label>
+            <label
+              htmlFor="page-settings-overink"
+              className="flex items-center justify-between cursor-pointer"
+            >
+              <span className="text-muted-foreground">Overink tabs</span>
+              <Switch
+                id="page-settings-overink"
+                checked={editor?.preferences.theme.sizes.overink ?? false}
+                onCheckedChange={(checked) => engine?.set_overink(checked)}
+              />
+            </label>
             <div>
               <span className="text-muted-foreground">Page size</span>
               <div

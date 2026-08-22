@@ -9,6 +9,10 @@ struct ThemeSizes {
   // Whether selected / active elements are highlighted at all. Off for
   // print, which must not bake transient editor state into the page.
   selection: f32,
+  // Whether glue tabs bleed the piece's ink out past the fold seam. Read by
+  // `flap_overink.wgsl`; every other shader carries the field only to keep this
+  // struct's layout matching `ThemeSizesUniform`.
+  overink: f32,
 };
 struct ThemeColors { 
   background: vec4<f32>,
@@ -120,10 +124,16 @@ fn _vs_color(in: VertexInput, _out: VertexOutput) -> VertexOutput {
     return out;
 }
 
+// The gray a tab outline is drawn in - the same `lines.wgsl` gives every other
+// line in the piece view. A tab's three free sides are cut lines like any other
+// and have no business being darker than the piece silhouette they hang off.
+// Keep the two in step.
+const PIECE_LINE_COLOR: vec3<f32> = vec3<f32>(0.3, 0.3, 0.3);
+
 // Calculates the colors of edges as would be seen on-screen.
 fn _vs_color_edge(in: VertexInput, _out: VertexOutput) -> VertexOutput {
     var out = _out;
-    out.color = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    out.color = vec4<f32>(PIECE_LINE_COLOR, 1.0);
 
     // Color the flap (each vertex) based on its select status
     if (theme.sizes.selection > 0.0 && bool(in.flags & E_FLAG_SELECTED)) {

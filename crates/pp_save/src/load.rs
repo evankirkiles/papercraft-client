@@ -1,4 +1,4 @@
-use crate::{standard, SaveFile};
+use crate::{extra, standard, SaveFile};
 use pp_core::{material::texture::Texture, State};
 use thiserror::Error;
 
@@ -86,6 +86,31 @@ impl Loadable for pp_core::State {
             })
             .map(|mesh| state.meshes.insert(mesh))
             .collect();
+
+        // The page setup lives at the GLTF root rather than on a mesh, since it
+        // belongs to the document as a whole.
+        if let Some(papercraft) = gltf
+            .document
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|raw| serde_json::from_str::<extra::RootExtras>(raw.get()).ok())
+            .and_then(|extras| extras.papercraft)
+        {
+            if let Some(print) = papercraft.print {
+                extra::page::load_print_layout(&mut state, &print);
+            }
+        }
+
+        // Seat the document on the grid rather than wherever its authoring
+        // tool happened to leave the origin. Imported models routinely arrive
+        // off-centre or sunk through the floor, and this only moves the meshes
+        // in the 3D view - the unfolded pieces keep their page positions.
+        state.ground_and_center();
+
+        // Both this and `pdo::import` finish with a coherent page grid, rather
+        // than leaving a stale one behind until the first frame refits it.
+        state.fit_pages_to_pieces();
 
         Ok(state)
     }

@@ -3,6 +3,7 @@ use pp_editor::state::SelectionMode;
 
 use crate::{cache, gpu};
 
+mod flap_overink;
 mod flaps;
 mod flaps_lines;
 mod lines;
@@ -35,19 +36,23 @@ mod tris;
 pub enum DepthClass {
     /// Tab paper. Always beneath any face.
     FlapFill = 0,
+    /// The ink bled onto a tab from the seam it folds along. Over its own paper,
+    /// under everything else - including the tab's own outline, which has to stay
+    /// visible as the line you cut along.
+    FlapOverink = 1,
     /// Tab borders. Above their own fill, still beneath any face.
-    FlapOutline = 1,
+    FlapOutline = 2,
     /// Textured faces — the reference plane everything else is placed against.
     #[default]
-    Surface = 2,
+    Surface = 3,
     /// The translucent selection tint drawn over the surface.
-    FaceOverlay = 3,
+    FaceOverlay = 4,
     /// Interior fold annotations.
-    FoldLine = 4,
+    FoldLine = 5,
     /// Cut and boundary lines: the piece silhouette.
-    CutLine = 5,
+    CutLine = 6,
     /// Vertex points.
-    Vertex = 6,
+    Vertex = 7,
 }
 
 impl DepthClass {
@@ -58,12 +63,13 @@ impl DepthClass {
         wgpu::PipelineCompilationOptions {
             constants: match self {
                 Self::FlapFill => &[("depth_class", 0.0)],
-                Self::FlapOutline => &[("depth_class", 1.0)],
-                Self::Surface => &[("depth_class", 2.0)],
-                Self::FaceOverlay => &[("depth_class", 3.0)],
-                Self::FoldLine => &[("depth_class", 4.0)],
-                Self::CutLine => &[("depth_class", 5.0)],
-                Self::Vertex => &[("depth_class", 6.0)],
+                Self::FlapOverink => &[("depth_class", 1.0)],
+                Self::FlapOutline => &[("depth_class", 2.0)],
+                Self::Surface => &[("depth_class", 3.0)],
+                Self::FaceOverlay => &[("depth_class", 4.0)],
+                Self::FoldLine => &[("depth_class", 5.0)],
+                Self::CutLine => &[("depth_class", 6.0)],
+                Self::Vertex => &[("depth_class", 7.0)],
             },
             ..Default::default()
         }
@@ -80,6 +86,7 @@ pub struct InkEngine {
     surface: surface::SurfaceProgram,
     flaps: flaps::FlapsProgram,
     flaps_lines: flaps_lines::FlapsLinesProgram,
+    flap_overink: flap_overink::FlapOverinkProgram,
 }
 
 impl InkEngine {
@@ -98,6 +105,7 @@ impl InkEngine {
             surface: surface::SurfaceProgram::new(ctx, sample_count),
             flaps: flaps::FlapsProgram::new(ctx, sample_count),
             flaps_lines: flaps_lines::FlapsLinesProgram::new(ctx, sample_count),
+            flap_overink: flap_overink::FlapOverinkProgram::new(ctx, sample_count),
         }
     }
 
@@ -120,6 +128,35 @@ impl InkEngine {
         material_id: &MaterialId,
     ) {
         self.surface.draw_piece_mesh_with_material(ctx, render_pass, mesh, material_id);
+    }
+
+    /// Draws the bare paper of every glue tab.
+    ///
+    /// Split out of [`Self::draw_piece_mesh`] so the overink pass can land in
+    /// between: the ink blends onto this paper, and the tab outlines blend onto
+    /// the ink. See [`crate::Renderer::draw_pieces`].
+    pub fn draw_piece_flap_fill(
+        &self,
+        ctx: &gpu::Context,
+        render_pass: &mut wgpu::RenderPass,
+        mesh: &cache::MeshGPU,
+    ) {
+        self.flaps.draw_piece_mesh(ctx, render_pass, mesh);
+    }
+
+    /// Draws the ink bled onto this material's glue tabs.
+    ///
+    /// Separate from [`Self::draw_piece_mesh_for_material`] because it belongs
+    /// between the tab paper and the tab outlines, and because it needs a
+    /// material bound to sample.
+    pub fn draw_piece_mesh_overink_for_material(
+        &self,
+        ctx: &gpu::Context,
+        render_pass: &mut wgpu::RenderPass,
+        mesh: &cache::MeshGPU,
+        material_id: &MaterialId,
+    ) {
+        self.flap_overink.draw_piece_mesh_with_material(ctx, render_pass, mesh, material_id);
     }
 
     pub fn draw_mesh(
@@ -169,7 +206,6 @@ impl InkEngine {
         } else {
             self.lines.draw_piece_mesh(ctx, render_pass, mesh);
         }
-        self.flaps.draw_piece_mesh(ctx, render_pass, mesh);
         self.flaps_lines.draw_piece_mesh(ctx, render_pass, mesh);
         if *selection_mode == SelectionMode::Vert {
             self.points.draw_piece_mesh(ctx, render_pass, mesh);

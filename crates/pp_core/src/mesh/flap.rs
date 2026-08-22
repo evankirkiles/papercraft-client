@@ -5,6 +5,7 @@ use cgmath::{EuclideanSpace, InnerSpace, Matrix4, Point3, Transform, Vector3};
 use crate::{
     id::{FaceId, LoopId, VertexId},
     mesh::cut::FlapPosition,
+    MaterialId,
 };
 
 /// How far a flap may reach off the edge it hangs from, in centimeters.
@@ -119,6 +120,32 @@ impl super::Mesh {
             affine.transform_point(Point3::from_vec(v1)).to_vec(),
             anchor.to_vec(),
         ))
+    }
+
+    /// The UVs at the two ends of the flap's base edge, taken from the flap's
+    /// *own* face, plus that face's material.
+    ///
+    /// This is the ink the flap bleeds. A tab is glued under the face across its
+    /// cut, so what has to disappear is the white sliver along the seam — and the
+    /// color that hides it is the one already printed on the paper the tab folds
+    /// off, extended outward. Sampling the facing face instead would reproduce a
+    /// second copy of its texture on the tab, for no gain: at a shared seam the
+    /// two faces carry the same color anyway.
+    ///
+    /// Because the bleed is constant in the outward direction, only these two
+    /// UVs travel — the shape itself still comes from [`Self::piece_flap_corners`],
+    /// and the pair is ordered to match the corners it belongs to.
+    pub fn piece_flap_seam_uvs(&self, l_id: LoopId) -> Option<([[f32; 2]; 2], Option<MaterialId>)> {
+        if !self.loop_has_flap(l_id) {
+            return None;
+        }
+        let l = self[l_id];
+        // `flap_corners` orders its base by the *edge's* vertices, which is
+        // whatever order `add_edge` happened to see and need not be the
+        // direction this face's loop cycle runs in.
+        let (uv_here, uv_next) = (l.uv, self[l.next].uv);
+        let uvs = if l.v == self[l.e].v[0] { [uv_here, uv_next] } else { [uv_next, uv_here] };
+        Some((uvs, self[l.f].m))
     }
 
     /// Chooses which side of each cut on a piece's boundary carries the flap.

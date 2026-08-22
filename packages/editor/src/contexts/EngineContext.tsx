@@ -18,7 +18,7 @@ export function EngineProvider({ children }: PropsWithChildren) {
         const app = new PaperClient();
         // Connect to multiplayer server (to move out of here, eventually)
         const URI = "ws://localhost:8080";
-        const config = new SyncConnectionConfig(URI, "Rock");
+        const config = new SyncConnectionConfig(URI, "Bulbasaur");
         app.load_live(config);
         return app;
       }),

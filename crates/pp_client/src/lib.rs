@@ -347,6 +347,20 @@ impl App {
         self.editor.is_dirty = true;
     }
 
+    /// Toggles overink: whether glue tabs bleed the piece's own ink out past the
+    /// fold seam, so a joint that lands a hair off shows color rather than a
+    /// white sliver.
+    ///
+    /// A display preference like `set_fold_lines`, not document state - but one
+    /// the print pass honours, since it changes what belongs on the paper.
+    pub fn set_overink(&mut self, overink: bool) {
+        self.editor.preferences.theme.sizes.overink = overink;
+        // The theme lives in a GPU uniform, so it needs a re-upload...
+        self.editor.preferences.is_dirty = true;
+        // ...and the snapshot needs to be re-pushed for the UI to follow it.
+        self.editor.is_dirty = true;
+    }
+
     /// Applies an incremental uniform scale factor to every mesh in the
     /// document, e.g. `new_scale / old_scale` computed by the caller.
     pub fn scale_mesh(&mut self, factor: f32) {

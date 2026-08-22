@@ -404,6 +404,125 @@ mod tests {
         assert!(one.min.x >= all.min.x - 1e-5 && one.max.x <= all.max.x + 1e-5);
     }
 
+    /// The headline behaviour: a document lands on the grid, centred.
+    #[test]
+    fn grounding_sits_the_scene_on_the_grid_and_centres_it() {
+        let mut state = crate::State::with_cube();
+        let m_id = state.meshes.keys().next().unwrap();
+        // Shove the cube off in every direction
+        state.meshes[m_id].transform =
+            cgmath::Matrix4::from_translation(Vector3::new(7.0, -3.0, 12.0));
+
+        state.ground_and_center();
+
+        let b = state.meshes[m_id].tight_world_aabb();
+        assert!(b.min.z.abs() < 1e-5, "bottom should rest on z=0, got {}", b.min.z);
+        assert!(b.center().x.abs() < 1e-5, "should be centred in x, got {}", b.center().x);
+        assert!(b.center().y.abs() < 1e-5, "should be centred in y, got {}", b.center().y);
+    }
+
+    /// Loading is not the only time this can run, so a second pass must not
+    /// nudge a document that is already sitting correctly.
+    #[test]
+    fn grounding_an_already_grounded_scene_changes_nothing() {
+        let mut state = crate::State::with_cube();
+        let m_id = state.meshes.keys().next().unwrap();
+        state.meshes[m_id].transform =
+            cgmath::Matrix4::from_translation(Vector3::new(4.0, 4.0, 4.0));
+        state.ground_and_center();
+
+        let settled = state.meshes[m_id].transform;
+        state.meshes[m_id].uniform_dirty = false;
+        state.ground_and_center();
+
+        assert_eq!(state.meshes[m_id].transform, settled);
+        assert!(!state.meshes[m_id].uniform_dirty, "a no-op must not dirty the uniform");
+    }
+
+    /// Meshes are re-seated as a group, never rearranged relative to one
+    /// another - otherwise a multi-part model would come apart on load.
+    #[test]
+    fn grounding_moves_every_mesh_by_the_same_offset() {
+        let mut state = crate::State::default();
+        let a = state.meshes.insert(crate::mesh::Mesh::new_cube());
+        let b = state.meshes.insert(crate::mesh::Mesh::new_cube());
+        let separation = Vector3::new(10.0, 2.0, 5.0);
+        state.meshes[b].transform = cgmath::Matrix4::from_translation(separation);
+
+        let (before_a, before_b) =
+            (state.meshes[a].tight_world_aabb(), state.meshes[b].tight_world_aabb());
+        state.ground_and_center();
+        let (after_a, after_b) =
+            (state.meshes[a].tight_world_aabb(), state.meshes[b].tight_world_aabb());
+
+        let shift_a = after_a.center() - before_a.center();
+        let shift_b = after_b.center() - before_b.center();
+        assert!((shift_a - shift_b).magnitude() < 1e-5, "{shift_a:?} vs {shift_b:?}");
+        // ...and the pair as a whole ends up on the grid
+        let whole = after_a.union(&after_b);
+        assert!(whole.min.z.abs() < 1e-5);
+        assert!(whole.center().x.abs() < 1e-5 && whole.center().y.abs() < 1e-5);
+    }
+
+    /// The reason grounding measures the tight box: the outer AABB of a rotated
+    /// mesh is larger than the mesh, which would leave it hovering.
+    #[test]
+    fn a_rotated_scene_still_rests_exactly_on_the_grid() {
+        use crate::mesh::face::FaceDescriptor;
+
+        // A slanted triangle, deliberately shaped so that no vertex sits on the
+        // corner of its own local box - a cube would not do, since a cube's
+        // vertices *are* those corners and the two boxes then agree.
+        let mut mesh = crate::mesh::Mesh::new("slanted".to_string());
+        let a = mesh.add_vertex([0.0, 0.0, 1.0]);
+        let b = mesh.add_vertex([2.0, 1.0, 0.0]);
+        let c = mesh.add_vertex([0.0, 2.0, 2.0]);
+        mesh.add_face(&[a, b, c], &FaceDescriptor::default());
+        mesh.transform = cgmath::Matrix4::from_angle_x(cgmath::Deg(45.0));
+
+        let mut state = crate::State::default();
+        let m_id = state.meshes.insert(mesh);
+        state.ground_and_center();
+
+        let tight = state.meshes[m_id].tight_world_aabb();
+        assert!(tight.min.z.abs() < 1e-5, "bottom should touch z=0, got {}", tight.min.z);
+        // The conservative box really is looser here, which is the whole point:
+        // grounding off it would leave the triangle hovering over the grid.
+        assert!(
+            state.meshes[m_id].world_aabb().min.z < tight.min.z - 1e-3,
+            "test premise: the conservative box should be looser under rotation"
+        );
+    }
+
+    /// Grounding is a 3D-view concern. The unfolded pieces carry their own
+    /// transforms and must not follow the meshes around.
+    #[test]
+    fn grounding_leaves_the_unfolded_pieces_alone() {
+        let mut state = crate::State::default();
+        let m_id = state.meshes.insert(crate::mesh::Mesh::new_tri());
+        let f_id = FaceId::from_usize(0);
+        state.meshes[m_id].expand_piece(f_id).unwrap();
+        state.meshes[m_id].transform_piece(
+            &f_id,
+            cgmath::Matrix4::from_translation(Vector3::new(12.0, -20.0, 0.0)),
+        );
+        state.meshes[m_id].transform =
+            cgmath::Matrix4::from_translation(Vector3::new(0.0, 0.0, 40.0));
+
+        let before = state.piece_bounds();
+        state.ground_and_center();
+        let after = state.piece_bounds();
+
+        assert_eq!(before, after, "pieces should not move when the meshes are re-seated");
+    }
+
+    #[test]
+    fn grounding_an_empty_document_is_a_no_op() {
+        let mut state = crate::State::default();
+        state.ground_and_center();
+        assert!(state.world_bounds().is_empty());
+    }
+
     /// Pieces parked outside the printable quadrant shouldn't drag the page
     /// grid out to meet them.
     #[test]
