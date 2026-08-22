@@ -20,13 +20,23 @@ impl Saveable for pp_core::State {
         // We will be *building* a single large buffer with our data
         let mut gltf_builder = standard::buffers::GltfBufferBuilder::new();
 
-        // Step 1: Save images (skip default image)
+        // Step 1: Save images (skip the default image, and any left in the
+        // document but no longer used - undoing an image box deliberately keeps
+        // its pixels around for the session, and those shouldn't reach the file)
+        let used_images: std::collections::HashSet<_> = self
+            .textures
+            .values()
+            .map(|tex| tex.image)
+            .chain(
+                self.image_boxes.values().filter_map(|b| self.image_assets.get(&b.image).copied()),
+            )
+            .collect();
         let mut image_ids = HashMap::new();
         let mut images = Vec::new();
         let mut sorted_images: Vec<_> = self.images.iter().collect();
         sorted_images.sort_by_key(|(id, _)| *id);
         for (img_id, img) in sorted_images {
-            if img_id == self.defaults.image {
+            if img_id == self.defaults.image || !used_images.contains(&img_id) {
                 continue;
             }
             let gltf_image = standard::image::save_image(img);
@@ -140,6 +150,8 @@ impl Saveable for pp_core::State {
                 extras: serde_json::to_string(&extra::RootExtras {
                     papercraft: Some(extra::PapercraftExtra {
                         print: Some(extra::page::save_print_layout(self)),
+                        image_boxes: Some(extra::image_box::save_image_boxes(self, &image_ids))
+                            .filter(|boxes| !boxes.is_empty()),
                     }),
                 })
                 .ok()

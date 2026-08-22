@@ -204,18 +204,23 @@ impl State {
         aabb
     }
 
-    /// The unfolded bounds of the pieces that overlap the printable quadrant
-    /// (`x >= 0`, `y <= 0`), which is where [`crate::print::PrintLayout`] lays
-    /// its pages out. Pieces sitting entirely in another quadrant are ignored
-    /// rather than clamped, so parking a piece off to the side of the pages
-    /// doesn't drag the page grid out with it.
+    /// The unfolded bounds of the pieces and layout images that overlap the
+    /// printable quadrant (`x >= 0`, `y <= 0`), which is where
+    /// [`crate::print::PrintLayout`] lays its pages out. Content sitting
+    /// entirely in another quadrant is ignored rather than clamped, so parking a
+    /// piece off to the side of the pages doesn't drag the page grid out with
+    /// it.
     pub fn piece_bounds_in_print_quadrant(&self) -> Aabb3 {
         let mut aabb = Aabb3::EMPTY;
-        self.for_each_piece_bounds(|piece_aabb| {
-            if piece_aabb.max.x > 0.0 && piece_aabb.min.y < 0.0 {
-                aabb = aabb.union(&piece_aabb);
+        let mut extend = |item: Aabb3| {
+            if item.max.x > 0.0 && item.min.y < 0.0 {
+                aabb = aabb.union(&item);
             }
-        });
+        };
+        self.for_each_piece_bounds(&mut extend);
+        // Images are on the pages too, so a picture dragged past the last sheet
+        // has to grow the grid the same way a piece does.
+        self.image_boxes.values().for_each(|image_box| extend(image_box.world_aabb()));
         aabb
     }
 

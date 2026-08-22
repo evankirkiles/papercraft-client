@@ -100,6 +100,9 @@ impl Loadable for pp_core::State {
             if let Some(print) = papercraft.print {
                 extra::page::load_print_layout(&mut state, &print);
             }
+            if let Some(image_boxes) = papercraft.image_boxes {
+                extra::image_box::load_image_boxes(&mut state, &image_boxes, &image_ids);
+            }
         }
 
         // Seat the document on the grid rather than wherever its authoring

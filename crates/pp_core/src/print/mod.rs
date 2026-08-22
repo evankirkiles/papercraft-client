@@ -407,6 +407,43 @@ mod tests {
         assert_eq!(cells(&state.printing), expected);
     }
 
+    /// Images are on the pages too, so one dragged past the last sheet has to
+    /// pull a new one under it - otherwise it would print onto nothing.
+    #[test]
+    fn an_image_past_the_last_sheet_grows_the_grid() {
+        let mut state = crate::State::default();
+        let Dimensions { width, height } = state.printing.page_size.dimensions();
+        assert_eq!((state.printing.cols, state.printing.rows), (1, 1), "test premise");
+
+        state.image_boxes.insert(
+            crate::ImageBoxId(1),
+            crate::print::ImageBox::new(
+                crate::ImageAssetId(1),
+                Dimensions { width: 4.0, height: 4.0 },
+                [width * 1.5, -height * 1.5],
+            ),
+        );
+        state.fit_pages_to_pieces();
+        assert_eq!((state.printing.cols, state.printing.rows), (2, 2));
+    }
+
+    /// ...but an image parked off to the side of the pages must not, the same
+    /// way a piece parked there doesn't.
+    #[test]
+    fn an_image_outside_the_printable_quadrant_is_ignored() {
+        let mut state = crate::State::default();
+        state.image_boxes.insert(
+            crate::ImageBoxId(1),
+            crate::print::ImageBox::new(
+                crate::ImageAssetId(1),
+                Dimensions { width: 4.0, height: 4.0 },
+                [-40.0, 40.0],
+            ),
+        );
+        state.fit_pages_to_pieces();
+        assert_eq!((state.printing.cols, state.printing.rows), (1, 1));
+    }
+
     #[test]
     fn a_runaway_piece_cannot_blow_up_the_grid() {
         let mut layout = PrintLayout::default();

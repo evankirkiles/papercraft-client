@@ -2436,6 +2436,7 @@ name = "pp_core"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "bitflags 2.9.4",
  "bytemuck",
  "cgmath",

@@ -54,7 +54,9 @@ impl OverlayEngine {
         match tool {
             ToolGPU::SelectBox(tool) => self.tool_select_box.draw(ctx, render_pass, tool),
             ToolGPU::SelectPaint(tool) => self.tool_select_paint.draw(ctx, render_pass, tool),
-            ToolGPU::Rotate(tool) => self.tool_rotate.draw(ctx, render_pass, tool),
+            ToolGPU::Rotate(tool) | ToolGPU::Scale(tool) => {
+                self.tool_rotate.draw(ctx, render_pass, tool)
+            }
             ToolGPU::Translate(tool) => self.tool_translate.draw(ctx, render_pass, tool),
         }
     }

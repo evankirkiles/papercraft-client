@@ -1,4 +1,6 @@
+use add_image_box::AddImageBoxCommand;
 use make_cuts::MakeCutsCommand;
+use remove_image_boxes::RemoveImageBoxesCommand;
 use scale_mesh::ScaleMeshCommand;
 use select_elements::SelectCommand;
 use serde::{Deserialize, Serialize};
@@ -10,8 +12,10 @@ use update_flaps::UpdateFlapsCommand;
 
 use crate::{clear_cuts::ClearCutsCommand, id, id::EdgeId, mesh::cut::FlapPosition, MeshId, State};
 
+pub mod add_image_box;
 pub mod clear_cuts;
 pub mod make_cuts;
+pub mod remove_image_boxes;
 pub mod scale_mesh;
 pub mod select_elements;
 pub mod set_print_layout;
@@ -207,6 +211,8 @@ pub enum CommandType {
     MakeCuts(MakeCutsCommand),
     UpdateFlaps(UpdateFlapsCommand),
     SetPrintLayout(SetPrintLayoutCommand),
+    AddImageBox(AddImageBoxCommand),
+    RemoveImageBoxes(RemoveImageBoxesCommand),
 }
 
 impl Command for CommandType {
@@ -220,6 +226,8 @@ impl Command for CommandType {
             CommandType::MakeCuts(cmd) => cmd.execute(state),
             CommandType::UpdateFlaps(cmd) => cmd.execute(state),
             CommandType::SetPrintLayout(cmd) => cmd.execute(state),
+            CommandType::AddImageBox(cmd) => cmd.execute(state),
+            CommandType::RemoveImageBoxes(cmd) => cmd.execute(state),
         }
     }
 
@@ -233,6 +241,8 @@ impl Command for CommandType {
             CommandType::MakeCuts(cmd) => cmd.rollback(state),
             CommandType::UpdateFlaps(cmd) => cmd.rollback(state),
             CommandType::SetPrintLayout(cmd) => cmd.rollback(state),
+            CommandType::AddImageBox(cmd) => cmd.rollback(state),
+            CommandType::RemoveImageBoxes(cmd) => cmd.rollback(state),
         }
     }
 }

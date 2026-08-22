@@ -95,6 +95,11 @@ impl Editor {
     /// Walks the viewport tree and updates the stored sizes of any viewports
     /// whose dimensions have changed, marking them as needing re-layout. It
     /// also garbage collects any unreferenced viewports.
+    ///
+    /// A change here also re-pushes the snapshot to JS. The areas are part of
+    /// that snapshot, and until a resize lands in it every viewport reads as
+    /// zero-sized on the JS side - which is what it was when `Editor::default`
+    /// built the layout, before any canvas existed.
     pub fn update(&mut self) {
         let nodes: Vec<_> = self.iter_nodes().collect();
         let dpr = self.layout.dpr;
@@ -105,6 +110,7 @@ impl Editor {
                     viewport.bounds.area = *area;
                     viewport.bounds.dpr = dpr;
                     viewport.bounds.is_dirty = true;
+                    self.is_dirty = true;
                 }
             }
         })

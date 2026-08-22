@@ -4,7 +4,7 @@ use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{self, Id};
-use crate::{MeshId, State};
+use crate::{ImageBoxId, MeshId, State};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SelectionActionType {
@@ -37,6 +37,11 @@ pub struct SelectionState {
     pub edges: HashSet<(MeshId, id::EdgeId)>,
     pub faces: HashSet<(MeshId, id::FaceId)>,
     pub pieces: HashSet<(MeshId, id::FaceId)>,
+    /// Layout images selected on the pages. Unlike the mesh element sets, this
+    /// one is filled in every selection mode - an image is a single object, so
+    /// there is no vert / edge / face granularity to switch between.
+    #[serde(default)]
+    pub image_boxes: HashSet<ImageBoxId>,
     pub is_dirty: bool,
 }
 
@@ -49,6 +54,7 @@ impl State {
                 self.selection.faces.clear();
                 self.selection.edges.clear();
                 self.selection.pieces.clear();
+                self.selection.image_boxes.clear();
             }
             SelectionActionType::Select => {
                 self.meshes.iter().for_each(|(m_id, mesh)| {
@@ -65,6 +71,7 @@ impl State {
                         self.selection.pieces.insert((m_id, *id));
                     }));
                 });
+                self.selection.image_boxes.extend(self.image_boxes.keys().copied());
             }
             SelectionActionType::Invert => todo!(),
         };
@@ -315,6 +322,38 @@ impl State {
             .filter_map(|(m_id, f_id)| self.meshes[*m_id][*f_id].p.map(|p_id| (*m_id, p_id)))
             .unique()
             .collect()
+    }
+
+    /// Sets the selection state of a single layout image.
+    pub fn select_image_box(&mut self, id: &ImageBoxId, action: SelectionActionType) {
+        let selected = match action {
+            SelectionActionType::Deselect => false,
+            SelectionActionType::Select => true,
+            SelectionActionType::Invert => !self.selection.image_boxes.contains(id),
+        };
+        if selected {
+            self.selection.image_boxes.insert(*id);
+        } else {
+            self.selection.image_boxes.remove(id);
+        }
+        self.selection.is_dirty = true;
+    }
+
+    /// The selected layout images which still exist, in id order.
+    ///
+    /// Sorted so a transform command lists them the same way on every peer, and
+    /// filtered because undoing an image's creation leaves its id behind in the
+    /// selection snapshot of a later command.
+    pub fn get_selected_image_boxes(&self) -> Vec<ImageBoxId> {
+        let mut ids: Vec<_> = self
+            .selection
+            .image_boxes
+            .iter()
+            .copied()
+            .filter(|id| self.image_boxes.contains_key(id))
+            .collect();
+        ids.sort();
+        ids
     }
 }
 

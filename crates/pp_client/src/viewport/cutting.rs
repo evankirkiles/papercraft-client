@@ -1,3 +1,4 @@
+use pp_core::{remove_image_boxes::RemoveImageBoxesCommand, CommandType};
 use pp_editor::tool::Tool;
 use pp_editor::viewport::{cutting::CuttingViewport, ViewportBounds};
 
@@ -33,6 +34,36 @@ impl ViewportEventHandler for CuttingViewport {
                     return Some(
                         self.create_tool_rotate(&ctx.state.borrow(), bounds)
                             .map(|tool| EventHandleSuccess::set_tool(Some(Tool::Rotate(tool))))
+                            .map_err(|_| EventHandleError::default()),
+                    );
+                }
+                // S: Scale the selected images.
+                //
+                // Falls through to the editor's own `S` (mark edge as cut, or
+                // CMD+S to save) whenever no image is selected, since a piece
+                // has no size of its own to change - it is as big as the model
+                // it folds into.
+                "KeyS" => {
+                    if ctx.modifiers.super_pressed() {
+                        return None;
+                    }
+                    let tool = self.create_tool_scale(&ctx.state.borrow(), bounds).ok()?;
+                    return Some(Ok(EventHandleSuccess::set_tool(Some(Tool::Scale(tool)))));
+                }
+                // X: Delete the selected images. Nothing else on the pages can
+                // be deleted - a piece is geometry, and is removed by clearing
+                // its cuts - so this falls through when none is selected.
+                "KeyX" => {
+                    let command = RemoveImageBoxesCommand::from_select(&ctx.state.borrow());
+                    if command.image_boxes.is_empty() {
+                        return None;
+                    }
+                    let mut state = ctx.state.borrow_mut();
+                    return Some(
+                        ctx.history
+                            .borrow_mut()
+                            .execute(&mut state, CommandType::RemoveImageBoxes(command))
+                            .map(|()| EventHandleSuccess::stop_propagation())
                             .map_err(|_| EventHandleError::default()),
                     );
                 }

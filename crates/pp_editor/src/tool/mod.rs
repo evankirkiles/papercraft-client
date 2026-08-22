@@ -1,9 +1,11 @@
 pub mod rotate;
+pub mod scale;
 pub mod select_box;
 pub mod select_paint;
 pub mod translate;
 
 pub use rotate::RotateTool;
+pub use scale::ScaleTool;
 pub use select_box::SelectBoxTool;
 pub use select_paint::SelectPaintTool;
 pub use translate::TranslateTool;
@@ -29,6 +31,7 @@ pub struct ToolContext {
 pub enum Tool {
     Translate(translate::TranslateTool),
     Rotate(rotate::RotateTool),
+    Scale(scale::ScaleTool),
     SelectBox(select_box::SelectBoxTool),
     SelectPaint(select_paint::SelectPaintTool),
 }
@@ -41,6 +44,7 @@ impl serde::Serialize for Tool {
         let variant_name = match self {
             Tool::Translate(_) => "Translate",
             Tool::Rotate(_) => "Rotate",
+            Tool::Scale(_) => "Scale",
             Tool::SelectBox(_) => "SelectBox",
             Tool::SelectPaint(_) => "SelectPaint",
         };

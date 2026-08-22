@@ -3,7 +3,8 @@
 //! A PDO holds both a 3D model and the unfolded, page-arranged papercraft built
 //! from it, which is the same pair of things this editor works with. The import
 //! carries all of it across: geometry, textures, the cut lines that define the
-//! pieces, and the position each piece occupies on its printed sheet.
+//! pieces, the position each piece occupies on its printed sheet, and any images
+//! the author pinned to the pages.
 //!
 //! ```no_run
 //! # fn main() -> anyhow::Result<()> {
@@ -23,7 +24,7 @@ use thiserror::Error;
 mod format;
 mod import;
 
-pub use format::{Document, PageSetup};
+pub use format::{Document, PageSetup, PlacedImage};
 pub use import::ImportReport;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

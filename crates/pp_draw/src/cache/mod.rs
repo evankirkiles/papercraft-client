@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
+
 use crate::gpu;
 use bounds::BoundsGPU;
+use image_box::ImageBoxGPU;
 use material::{image::ImageGPU, sampler::SamplerGPU, texture::TextureGPU, MaterialGPU};
-use pp_core::{ImageId, MaterialId, MeshId, SamplerId, TextureId};
+use pp_core::{ImageBoxId, ImageId, MaterialId, MeshId, SamplerId, TextureId};
 use pp_editor::{tool::Tool, ViewportId};
 use print::PrintLayoutGPU;
 use settings::SettingsGPU;
@@ -12,6 +15,7 @@ use viewport::{BindableViewport, ViewportGPU};
 pub(crate) use mesh::MeshGPU;
 
 pub mod bounds;
+pub mod image_box;
 pub mod material;
 pub mod mesh;
 pub mod print;
@@ -39,6 +43,14 @@ pub(crate) struct DrawCache {
 
     // Print GPU resources
     pub printing: PrintLayoutGPU,
+    /// Images placed on the pages, in id order - which is also the order they
+    /// are drawn and depth-slotted in, so overlapping images stack the same way
+    /// on every client.
+    pub image_boxes: BTreeMap<ImageBoxId, ImageBoxGPU>,
+    /// The one sampler every image box shares. Clamped and filtered, unlike the
+    /// document's own samplers, which come from the model's textures and are
+    /// usually repeating and unfiltered.
+    image_box_sampler: wgpu::Sampler,
 
     // Editor-specific GPU resources
     pub viewports: SecondaryMap<ViewportId, ViewportGPU>,
@@ -57,6 +69,16 @@ impl DrawCache {
             images: SecondaryMap::new(),
             viewports: SecondaryMap::new(),
             printing: PrintLayoutGPU::new(ctx),
+            image_boxes: BTreeMap::new(),
+            image_box_sampler: ctx.device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("image_box"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
             active_tool: None,
         }
     }
@@ -105,6 +127,36 @@ impl DrawCache {
         });
     }
 
+    /// Ensures every image placed on the pages has its GPU resources.
+    ///
+    /// Must run after [`Self::prepare_materials`], which is what uploads the
+    /// document's images - an image box binds one of those textures directly.
+    pub(crate) fn prepare_image_boxes(&mut self, ctx: &gpu::Context, state: &mut pp_core::State) {
+        // Drop the entries for boxes that have been deleted or undone away
+        self.image_boxes.retain(|id, _| state.image_boxes.contains_key(id));
+
+        let count = state.image_boxes.len() as f32;
+        let selection = &state.selection.image_boxes;
+        let images = &self.images;
+        let image_assets = &state.image_assets;
+        let sampler = &self.image_box_sampler;
+        state.image_boxes.iter_mut().zip(0..).for_each(|((id, image_box), i)| {
+            let Some(image_id) = image_assets.get(&image_box.image) else { return };
+            let Some(image) = images.get(*image_id) else { return };
+            let entry = match self.image_boxes.get(id) {
+                // A bind group is immutable, so a box now pointing at a
+                // different picture needs a fresh one rather than a sync.
+                Some(entry) if entry.draws(*image_id) => self.image_boxes.get_mut(id).unwrap(),
+                _ => self
+                    .image_boxes
+                    .entry(*id)
+                    .insert_entry(ImageBoxGPU::new(ctx, *image_id, image, sampler))
+                    .into_mut(),
+            };
+            entry.sync(ctx, *id, image_box, selection.contains(id), i as f32 / count.max(1.0));
+        });
+    }
+
     /// Ensures that all draw cache viewports have been synchronized
     pub(crate) fn prepare_viewports(&mut self, ctx: &gpu::Context, editor: &mut pp_editor::Editor) {
         editor
@@ -145,6 +197,7 @@ impl DrawCache {
                         tool_gpu.sync(ctx, tool)
                     }
                     (Tool::Rotate(tool), ToolGPU::Rotate(tool_gpu)) => tool_gpu.sync(ctx, tool),
+                    (Tool::Scale(tool), ToolGPU::Scale(tool_gpu)) => tool_gpu.sync_scale(ctx, tool),
                     (Tool::Translate(tool), ToolGPU::Translate(tool_gpu)) => {
                         tool_gpu.sync(ctx, tool)
                     }

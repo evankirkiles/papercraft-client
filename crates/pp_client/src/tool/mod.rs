@@ -1,13 +1,14 @@
 use pp_core::{
     id::{self, Id},
     select::SelectionActionType,
-    MeshId,
+    ImageBoxId, MeshId,
 };
-use pp_draw::select::{PixelData, SelectionMask};
+use pp_draw::select::{PixelData, SelectionMask, PIXEL_KIND_IMAGE_BOX};
 use pp_editor::{state::SelectionMode, tool::Tool};
 use slotmap::KeyData;
 
 pub mod rotate;
+pub mod scale;
 pub mod select_box;
 pub mod select_paint;
 pub mod translate;
@@ -24,6 +25,7 @@ impl EventHandler for Tool {
         match self {
             Tool::Translate(tool) => tool.handle_event(ctx, editor_state, ev),
             Tool::Rotate(tool) => tool.handle_event(ctx, editor_state, ev),
+            Tool::Scale(tool) => tool.handle_event(ctx, editor_state, ev),
             Tool::SelectBox(tool) => tool.handle_event(ctx, editor_state, ev),
             Tool::SelectPaint(tool) => tool.handle_event(ctx, editor_state, ev),
         }
@@ -32,13 +34,18 @@ impl EventHandler for Tool {
 
 /// The elements the select buffer should be populated with for a given
 /// selection granularity.
+///
+/// Layout images are always in the mask: they are single objects with no
+/// sub-elements, so there is no mode in which one isn't the thing you'd be
+/// clicking on.
 pub fn selection_mask(mode: &SelectionMode) -> SelectionMask {
-    match mode {
-        SelectionMode::Vert => SelectionMask::VERTS,
-        SelectionMode::Edge => SelectionMask::EDGES,
-        SelectionMode::Face => SelectionMask::FACES,
-        SelectionMode::Piece => SelectionMask::PIECES,
-    }
+    SelectionMask::IMAGE_BOXES
+        | match mode {
+            SelectionMode::Vert => SelectionMask::VERTS,
+            SelectionMode::Edge => SelectionMask::EDGES,
+            SelectionMode::Face => SelectionMask::FACES,
+            SelectionMode::Piece => SelectionMask::PIECES,
+        }
 }
 
 /// Applies a selection action to the single element a select-buffer pixel
@@ -50,8 +57,16 @@ pub fn apply_pixel(
     action: SelectionActionType,
     activate: bool,
 ) {
+    // Images aren't mesh elements, so they're tagged rather than described by
+    // the queried mask - they come back from every query, whatever it asked for.
+    if pixel.f_id == PIXEL_KIND_IMAGE_BOX {
+        state.select_image_box(&ImageBoxId(pixel.mesh_id), action);
+        return;
+    }
     let mesh_id: MeshId = KeyData::from_ffi(pixel.mesh_id).into();
-    match mask {
+    // The mask always carries `IMAGE_BOXES` on top of the one element kind the
+    // selection mode asked for, so match on that kind alone.
+    match mask.intersection(SelectionMask::ELEMENTS) {
         SelectionMask::VERTS => {
             let vert_id = id::VertexId::new(pixel.el_id);
             state.select_vert(&(mesh_id, vert_id), action, activate);

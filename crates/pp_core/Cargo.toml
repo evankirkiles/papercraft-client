@@ -9,6 +9,7 @@ edition = "2021"
 [dependencies]
 # External:
 anyhow.workspace = true
+base64.workspace = true
 bitflags.workspace = true
 bytemuck.workspace = true
 cgmath.workspace = true

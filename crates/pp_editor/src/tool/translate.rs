@@ -1,5 +1,5 @@
 use cgmath::{Matrix4, SquareMatrix, Transform};
-use pp_core::{id, transform_pieces::TransformPiecesCommand, MeshId};
+use pp_core::{id, transform_pieces::TransformPiecesCommand, ImageBoxId, MeshId};
 
 use crate::viewport::{cutting::CuttingViewport, ViewportBounds};
 
@@ -25,6 +25,8 @@ pub struct TranslateTool {
 
     /// Which pieces are being affected by this translation
     pub pieces: Vec<(MeshId, id::FaceId)>,
+    /// Which layout images are being affected by this translation
+    pub image_boxes: Vec<ImageBoxId>,
     /// The amount each piece is translated by
     pub transform: cgmath::Matrix4<f32>,
     /// If true, the transformation is locked to this axis
@@ -40,16 +42,19 @@ impl CuttingViewport {
         bounds: &ViewportBounds,
     ) -> Result<TranslateTool, ToolCreationError> {
         let pieces = state.get_selected_pieces();
-        if pieces.is_empty() {
+        let image_boxes = state.get_selected_image_boxes();
+        if pieces.is_empty() && image_boxes.is_empty() {
             return Err(ToolCreationError::NoSelection);
         };
 
         // Get the center position of all the selected items
-        let (_, center_pos) =
-            self.get_center(state, bounds, &pieces).map_err(|()| ToolCreationError::NoSelection)?;
+        let (_, center_pos) = self
+            .get_center(state, bounds, &pieces, &image_boxes)
+            .map_err(|()| ToolCreationError::NoSelection)?;
 
         Ok(TranslateTool {
             pieces,
+            image_boxes,
             units_per_pixel: bounds.dpr * 2.0 / bounds.area.height / self.camera.zoom,
             center_pos,
             start_pos: None,
@@ -111,12 +116,17 @@ impl TranslateTool {
         self.pieces.iter().for_each(|(m_id, f_id)| {
             state.meshes.get_mut(*m_id).unwrap().transform_piece(f_id, diff);
         });
+        self.image_boxes.iter().for_each(|id| {
+            if let Some(image_box) = state.image_boxes.get_mut(id) {
+                image_box.transform_by(diff);
+            }
+        });
         self.transform = transform;
     }
 }
 
 impl From<TranslateTool> for TransformPiecesCommand {
     fn from(val: TranslateTool) -> Self {
-        Self { pieces: val.pieces, delta: val.transform }
+        Self { pieces: val.pieces, image_boxes: val.image_boxes, delta: val.transform }
     }
 }

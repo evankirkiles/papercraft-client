@@ -77,6 +77,16 @@ fn main() -> anyhow::Result<()> {
         "  placed {}/{} pieces (worst error {:.4} mm)",
         report.pieces_placed, report.pieces_total, report.worst_placement_error_mm
     );
+    if report.images_placed > 0 {
+        println!("  placed {} image(s) on the pages", report.images_placed);
+        if report.images_under > 0 {
+            println!(
+                "  note: {} of them sat *under* the parts in Pepakura; \
+                 this editor draws every layout image over them",
+                report.images_under
+            );
+        }
+    }
     if !report.overhanging_parts.is_empty() {
         println!(
             "  warning: {} part(s) overhang the printable area: {}",

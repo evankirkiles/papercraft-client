@@ -10,8 +10,8 @@ use pp_core::{
     material::{image::Format, texture::Texture, Image, Material, Sampler},
     measures::Dimensions,
     mesh::{cut::CutUpdate, face::FaceDescriptor, Mesh},
-    print::PageSize,
-    MaterialId, State,
+    print::{ImageBox, PageSize},
+    ImageAssetId, ImageBoxId, MaterialId, State,
 };
 use std::collections::BTreeMap;
 
@@ -31,6 +31,11 @@ pub struct ImportReport {
     pub worst_placement_error_mm: f32,
     /// Parts that hang outside the printable area of their sheet.
     pub overhanging_parts: Vec<String>,
+    /// Images Pepakura had pinned to the pages, brought across as layout
+    /// images. `under` counts the ones the file draws *beneath* the parts,
+    /// which this editor has no layer for and so draws over them.
+    pub images_placed: usize,
+    pub images_under: usize,
 }
 
 pub fn import(doc: &Document, opts: &ImportOptions) -> Result<(State, ImportReport), PdoError> {
@@ -135,6 +140,9 @@ pub fn import(doc: &Document, opts: &ImportOptions) -> Result<(State, ImportRepo
 
     if let Some(page) = page {
         apply_page(&mut state, page);
+        if let Some(unfold) = doc.unfold.as_ref() {
+            place_images(&mut state, &unfold.images, page, &mut report);
+        }
     }
     state.fit_pages_to_pieces();
 
@@ -168,18 +176,7 @@ fn load_materials(doc: &Document, state: &mut State) -> BTreeMap<usize, Material
 
         let texture = match &material.texture {
             Some(tex) => {
-                // Textures come in as RGB; the renderer only handles RGBA.
-                let mut pixels = Vec::with_capacity(tex.rgb.len() / 3 * 4);
-                for px in tex.rgb.chunks_exact(3) {
-                    pixels.extend_from_slice(&[px[0], px[1], px[2], 255]);
-                }
-                let image = state.images.insert(Image {
-                    label: label.clone(),
-                    pixels,
-                    width: tex.width,
-                    height: tex.height,
-                    format: Format::R8G8B8A8,
-                });
+                let image = state.images.insert(decode_texture(tex, label.clone()));
                 let sampler = state.samplers.insert(Sampler::default());
                 state.textures.insert(Texture { label: label.clone(), image, sampler })
             }
@@ -199,6 +196,74 @@ fn load_materials(doc: &Document, state: &mut State) -> BTreeMap<usize, Material
         );
     }
     ids
+}
+
+/// Widens a PDO texture into the RGBA8 the renderer wants.
+///
+/// Pepakura stores pixels as opaque RGB, so the alpha channel is invented here
+/// rather than read.
+fn decode_texture(tex: &super::format::Texture, label: String) -> Image {
+    let mut pixels = Vec::with_capacity(tex.rgb.len() / 3 * 4);
+    for px in tex.rgb.chunks_exact(3) {
+        pixels.extend_from_slice(&[px[0], px[1], px[2], 255]);
+    }
+    Image { label, pixels, width: tex.width, height: tex.height, format: Format::R8G8B8A8 }
+}
+
+/// Brings Pepakura's page decorations across as layout images.
+///
+/// Their boxes are on the same page plane the parts are laid out on, so they go
+/// through [`place_on_page`] exactly as a piece's corners do - which is what
+/// keeps a caption sitting on the piece it labels once the layout is re-tiled
+/// onto pp_core's whole-sheet grid.
+///
+/// Both of the file's lists are imported. The editor draws every layout image
+/// over the parts, so one Pepakura had *underneath* them comes across on top;
+/// [`ImportReport::images_under`] counts those, since it changes how the sheet
+/// looks.
+fn place_images(
+    state: &mut State,
+    images: &[super::format::PlacedImage],
+    page: super::format::PageSetup,
+    report: &mut ImportReport,
+) {
+    let (clipped_w, clipped_h) = page.clipped();
+    if clipped_w <= 0.0 || clipped_h <= 0.0 {
+        return;
+    }
+    for (i, placed) in images.iter().enumerate() {
+        let [left, top, width, height] = placed.bbox;
+        if width <= 0.0 || height <= 0.0 {
+            continue;
+        }
+        // Identity from the pixels themselves, so re-importing the same file
+        // lands on the same ids and a picture used twice is stored once.
+        let asset = ImageAssetId::of(&placed.texture.rgb)
+            .chain(&placed.texture.width.to_le_bytes())
+            .chain(&placed.texture.height.to_le_bytes());
+        let label = format!("Placed image {i}");
+        state.insert_image_asset(asset, || decode_texture(&placed.texture, label));
+
+        // Which sheet it belongs to, resolved from its top-left corner the same
+        // way a part's is.
+        let cell = ((left / clipped_w).floor(), (top / clipped_h).floor());
+        let corner = place_on_page(left, top, cell, page);
+        let size = Dimensions {
+            width: (width / MM_PER_UNIT) as f32,
+            height: (height / MM_PER_UNIT) as f32,
+        };
+        // World Y runs negative downward, so the center sits below the top edge.
+        let center = [corner[0] + size.width / 2.0, corner[1] - size.height / 2.0];
+
+        // Derived from the picture and its slot rather than drawn at random, so
+        // an import is reproducible. Never zero: the select buffer reads a zero
+        // id as "nothing was drawn here".
+        let id = ImageBoxId(asset.chain(&(i as u64).to_le_bytes()).0 | 1);
+        state.image_boxes.insert(id, ImageBox::new(asset, size, center));
+
+        report.images_placed += 1;
+        report.images_under += usize::from(!placed.over);
+    }
 }
 
 fn apply_page(state: &mut State, page: super::format::PageSetup) {
@@ -393,6 +458,70 @@ impl UpAxis {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Aliased: `Texture` is already the pp_core one in this module's scope.
+    use crate::pdo::format::{PageSetup, PlacedImage, Texture as PdoTexture};
+
+    fn page() -> PageSetup {
+        PageSetup { width: 210.0, height: 297.0, margin_side: 10.0, margin_top: 10.0 }
+    }
+
+    fn placed(bbox: [f64; 4], over: bool) -> PlacedImage {
+        PlacedImage { bbox, over, texture: PdoTexture { width: 1, height: 1, rgb: vec![7, 8, 9] } }
+    }
+
+    /// An image on the first sheet has to land where Pepakura printed it, in
+    /// centimetres, with the page margin accounted for.
+    #[test]
+    fn a_placed_image_lands_on_its_sheet() {
+        let mut state = State::default();
+        let mut report = ImportReport::default();
+        // 30 x 40 mm, its top-left 20mm right and 30mm down the printable area
+        place_images(&mut state, &[placed([20.0, 30.0, 30.0, 40.0], true)], page(), &mut report);
+
+        assert_eq!(report.images_placed, 1);
+        assert_eq!(report.images_under, 0);
+        let image_box = state.image_boxes.values().next().expect("a box was placed");
+        // 3 x 4 cm...
+        assert!((image_box.bounds.width - 3.0).abs() < 1e-5);
+        assert!((image_box.bounds.height - 4.0).abs() < 1e-5);
+        // ...centred a margin's width in from where the page plane puts it
+        let center = image_box.center();
+        assert!((center.x - (1.0 + 2.0 + 1.5)).abs() < 1e-5, "got {center:?}");
+        assert!((center.y + (1.0 + 3.0 + 2.0)).abs() < 1e-5, "got {center:?}");
+        // ...and the pixels came with it
+        let image = state.image_for_asset(image_box.image).expect("the pixels are in the document");
+        assert_eq!(image.pixels, vec![7, 8, 9, 255], "RGB widened to RGBA");
+    }
+
+    /// The same picture used twice is one image in the document, and the
+    /// under-the-parts list is counted so the caller can warn about it.
+    #[test]
+    fn repeated_images_share_one_asset() {
+        let mut state = State::default();
+        let images_before = state.images.len();
+        let mut report = ImportReport::default();
+        place_images(
+            &mut state,
+            &[placed([0.0, 0.0, 10.0, 10.0], true), placed([50.0, 50.0, 10.0, 10.0], false)],
+            page(),
+            &mut report,
+        );
+
+        assert_eq!(state.image_boxes.len(), 2, "two placements");
+        assert_eq!(state.images.len(), images_before + 1, "sharing one picture");
+        assert_eq!(report.images_under, 1);
+    }
+
+    /// A degenerate box would import as an invisible, unclickable box.
+    #[test]
+    fn a_zero_sized_image_is_skipped() {
+        let mut state = State::default();
+        let mut report = ImportReport::default();
+        place_images(&mut state, &[placed([0.0, 0.0, 0.0, 20.0], true)], page(), &mut report);
+        assert!(state.image_boxes.is_empty());
+        assert_eq!(report.images_placed, 0);
+    }
 
     const LETTER: super::super::format::PageSetup = super::super::format::PageSetup {
         width: 215.9,

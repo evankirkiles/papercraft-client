@@ -17,8 +17,29 @@ bitflags! {
         const EDGES = 1 << 1;
         const FACES = 1 << 2;
         const PIECES = 1 << 3;
+        /// Images the user placed on the pages. Unlike the mesh masks this is
+        /// set in every selection mode - an image is a single object, with no
+        /// vert / edge / face granularity to pick between.
+        const IMAGE_BOXES = 1 << 4;
     }
 }
+
+impl SelectionMask {
+    /// The mesh element kinds, i.e. everything a selection *mode* chooses
+    /// between. Exactly one of these is set in a query's mask; images ride
+    /// alongside whichever it is, and callers reading a pixel back strip them
+    /// off with this before asking which kind of element they queried for.
+    pub const ELEMENTS: Self =
+        Self::VERTS.union(Self::EDGES).union(Self::FACES).union(Self::PIECES);
+}
+
+/// The [`PixelData::f_id`] of a select-buffer pixel belonging to a layout image
+/// rather than to a mesh element. `mesh_id` then holds the
+/// [`pp_core::ImageBoxId`], and `el_id` is unused.
+///
+/// A face index is a position in a mesh's face list, so this is not a value any
+/// real face can take. Mirrored by `PIXEL_KIND_IMAGE_BOX` in `image.wgsl`.
+pub const PIXEL_KIND_IMAGE_BOX: u32 = u32::MAX;
 
 /// An area on which to perform a selection action
 #[derive(Debug, Copy, Clone)]

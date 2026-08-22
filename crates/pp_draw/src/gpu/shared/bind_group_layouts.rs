@@ -1,5 +1,6 @@
 use crate::cache::{
     bounds::BoundsGPU,
+    image_box::ImageBoxGPU,
     material::MaterialGPU,
     mesh::piece::PieceGPU,
     print::PrintLayoutGPU,
@@ -22,6 +23,7 @@ pub enum BindGroup {
     Material,
     Tool,
     Bounds,
+    ImageBox,
 }
 
 impl BindGroup {
@@ -38,6 +40,8 @@ impl BindGroup {
             BindGroup::PrintLayout => 2,
             // Grid / bounds-wireframe path
             BindGroup::Bounds => 2,
+            // Layout image path
+            BindGroup::ImageBox => 2,
         }
     }
 }
@@ -61,6 +65,7 @@ pub struct SharedBindGroupLayouts {
     pub print_layout: wgpu::BindGroupLayout,
     pub tool: ToolBindGroupLayouts,
     pub bounds: wgpu::BindGroupLayout,
+    pub image_box: wgpu::BindGroupLayout,
 }
 
 impl SharedBindGroupLayouts {
@@ -78,6 +83,7 @@ impl SharedBindGroupLayouts {
                 translate: TranslateToolGPU::create_bind_group_layout(device),
             },
             bounds: BoundsGPU::create_bind_group_layout(device),
+            image_box: ImageBoxGPU::create_bind_group_layout(device),
         }
     }
 }

@@ -1,5 +1,6 @@
-use crate::{cache, gpu, select};
+use crate::{cache, cache::image_box::ImageBoxGPU, gpu, select};
 
+mod image;
 mod lines;
 mod points;
 mod surface;
@@ -11,6 +12,7 @@ pub(crate) struct SelectEngine {
     lines: lines::LinesProgram,
     tris: tris::TrisProgram,
     surface: surface::SurfaceProgram,
+    image: image::ImageProgram,
 }
 
 impl SelectEngine {
@@ -20,6 +22,7 @@ impl SelectEngine {
             lines: lines::LinesProgram::new(ctx),
             tris: tris::TrisProgram::new(ctx),
             surface: surface::SurfaceProgram::new(ctx),
+            image: image::ImageProgram::new(ctx),
         }
     }
 
@@ -61,5 +64,14 @@ impl SelectEngine {
         if mask.intersects(select::SelectionMask::FACES | select::SelectionMask::PIECES) {
             self.tris.draw_piece_mesh(ctx, render_pass, mesh);
         }
+    }
+
+    pub fn draw_image_box(
+        &self,
+        ctx: &gpu::Context,
+        render_pass: &mut wgpu::RenderPass,
+        image_box: &ImageBoxGPU,
+    ) {
+        self.image.draw(ctx, render_pass, image_box);
     }
 }

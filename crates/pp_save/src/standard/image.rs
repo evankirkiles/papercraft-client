@@ -58,23 +58,8 @@ pub fn load_image(gltf_image: &gltf::Image, buffers: &[gltf::buffer::Data], inde
 }
 
 fn decode_image_data(data: &[u8], name: Option<&str>, index: usize) -> Image {
-    // Try to decode the image
-    let img = match image::load_from_memory(data) {
-        Ok(img) => img,
-        Err(_) => return create_placeholder_image(name, index),
-    };
-
-    // Convert to RGBA8 for consistency
-    let rgba = img.to_rgba8();
-    let (width, height) = rgba.dimensions();
-
-    Image {
-        label: name.map(|s| s.to_string()).unwrap_or_else(|| format!("Image{}", index)),
-        pixels: rgba.into_raw(),
-        width,
-        height,
-        format: Format::R8G8B8A8,
-    }
+    let label = name.map(|s| s.to_string()).unwrap_or_else(|| format!("Image{}", index));
+    Image::decode(data, label).unwrap_or_else(|| create_placeholder_image(name, index))
 }
 
 fn create_placeholder_image(name: Option<&str>, index: usize) -> Image {

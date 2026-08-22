@@ -3,7 +3,9 @@ import { useEffect, useRef } from "react";
 import { useEditor } from "@/contexts/EditorContext";
 import { useEngine } from "@/contexts/EngineContext";
 
+import ImageDropTarget from "./ImageDropTarget";
 import Node from "./Node";
+import { useImageDrop } from "./useImageDrop";
 
 const CANVAS_ID = "paperarium-engine";
 
@@ -11,6 +13,7 @@ export default function Viewport() {
   const engine = useEngine();
   const editor = useEditor();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { dropHandlers, isDragging, uploads } = useImageDrop(canvasRef);
   useEffect(() => {
     if (!canvasRef.current || !engine) return;
     engine.attach(canvasRef.current);
@@ -21,6 +24,7 @@ export default function Viewport() {
     <section
       className="size-full relative overflow-hidden"
       aria-label="Viewport"
+      {...dropHandlers}
     >
       <canvas
         className="size-full absolute z-0 outline-none cursor-crosshair"
@@ -28,6 +32,7 @@ export default function Viewport() {
         ref={canvasRef}
       />
       {editor && <Node node={editor.layout.root_node} />}
+      <ImageDropTarget isDragging={isDragging} uploads={uploads} />
     </section>
   );
 }

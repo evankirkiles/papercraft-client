@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
 use slotmap::{new_key_type, SlotMap};
 
 pub mod bounds;
@@ -19,7 +22,48 @@ new_key_type! {
     pub struct SamplerId;
     pub struct PageId;
     pub struct TextBoxId;
-    pub struct ImageBoxId;
+}
+
+/// A layout image's identity, stable across clients.
+///
+/// Deliberately *not* a slotmap key. A command has to name the box it creates
+/// before it runs - `Command::execute` takes `&self` and so can't hand a
+/// generated key back - and every peer replaying that command has to land on the
+/// same id. Clients draw these at random (see `pp_client`), so two peers adding
+/// images at once can't collide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ImageBoxId(pub u64);
+
+/// A content-addressed id for an uploaded image: the FNV-1a hash of the encoded
+/// file bytes.
+///
+/// Being derived from the bytes rather than assigned makes it peer-independent
+/// like [`ImageBoxId`], and makes dropping the same file twice reuse one decoded
+/// image instead of embedding it in the save file twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct ImageAssetId(pub u64);
+
+impl ImageAssetId {
+    const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+    const FNV_PRIME: u64 = 0x100000001b3;
+
+    /// Hashes an encoded image file. Hand-rolled rather than using
+    /// `DefaultHasher`, whose output is explicitly not stable across releases -
+    /// and these ids travel between peers and into save files.
+    pub fn of(bytes: &[u8]) -> Self {
+        Self(Self::hash(Self::FNV_OFFSET, bytes))
+    }
+
+    /// Folds more bytes into an existing id, for one built from several pieces
+    /// - an image that arrives as raw pixels rather than as a file, say, whose
+    /// dimensions are as much a part of its identity as its bytes are.
+    pub fn chain(self, bytes: &[u8]) -> Self {
+        Self(Self::hash(self.0, bytes))
+    }
+
+    fn hash(seed: u64, bytes: &[u8]) -> u64 {
+        bytes.iter().fold(seed, |hash, byte| (hash ^ (*byte as u64)).wrapping_mul(Self::FNV_PRIME))
+    }
 }
 
 /// IDs of default rendering items you can use for a given mesh
@@ -45,7 +89,13 @@ pub struct State {
     // Print-related entities
     pub printing: print::PrintLayout,
     pub text_boxes: SlotMap<TextBoxId, print::TextBox>,
-    pub image_boxes: SlotMap<ImageBoxId, print::ImageBox>,
+    /// Images placed on the pages, keyed by an id their creating command
+    /// carries so every peer agrees on which box is which.
+    pub image_boxes: BTreeMap<ImageBoxId, print::ImageBox>,
+    /// Where each uploaded image landed in `images`. Image boxes reference an
+    /// asset id rather than an `ImageId` so that a command naming one means the
+    /// same picture on every client, whatever order their slotmaps filled up in.
+    pub image_assets: BTreeMap<ImageAssetId, ImageId>,
 
     /// Default entity IDs to use where providing a link is optional (materials, textures, etc.)
     pub defaults: StateDefaults,
@@ -90,6 +140,7 @@ impl Default for State {
             printing: Default::default(),
             text_boxes: Default::default(),
             image_boxes: Default::default(),
+            image_assets: Default::default(),
             selection: Default::default(),
             defaults: StateDefaults { material, texture, sampler, image },
         }
@@ -144,11 +195,38 @@ impl State {
         }
     }
 
-    /// Grows or shrinks the printable page grid so that every piece in the
-    /// printable quadrant sits over a page. Cheap to call every frame: it only
-    /// marks the layout dirty when the number of pages actually changes.
+    /// Grows or shrinks the printable page grid so that every piece and layout
+    /// image in the printable quadrant sits over a page. Cheap to call every
+    /// frame: it only marks the layout dirty when the number of pages actually
+    /// changes.
     pub fn fit_pages_to_pieces(&mut self) {
         let bounds = self.piece_bounds_in_print_quadrant();
         self.printing.fit_to_bounds(&bounds);
+    }
+
+    /// The decoded image an [`ImageBox`](print::ImageBox) refers to, if its
+    /// asset ever made it into this document.
+    pub fn image_for_asset(&self, asset: ImageAssetId) -> Option<&material::Image> {
+        self.images.get(*self.image_assets.get(&asset)?)
+    }
+
+    /// Records a decoded image under its content id, returning where it landed.
+    ///
+    /// Idempotent: an asset already in the document keeps its existing
+    /// `ImageId`, and `image` is dropped. That is what makes dropping the same
+    /// file twice cost one copy, and what lets a redo skip re-decoding.
+    pub fn insert_image_asset(
+        &mut self,
+        asset: ImageAssetId,
+        image: impl FnOnce() -> material::Image,
+    ) -> ImageId {
+        match self.image_assets.get(&asset) {
+            Some(id) => *id,
+            None => {
+                let id = self.images.insert(image());
+                self.image_assets.insert(asset, id);
+                id
+            }
+        }
     }
 }

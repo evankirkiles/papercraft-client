@@ -50,7 +50,9 @@ impl<'window> Renderer<'window> {
     ///
     /// Split out from [`Self::draw_cutting`] because this is exactly what ends
     /// up on paper: the print pass draws the same call with no grid, no page
-    /// backdrop and no tool overlay, and the two must not drift apart.
+    /// backdrop and no tool overlay, and the two must not drift apart. Layout
+    /// images are in here for that reason - they belong on the printout, and
+    /// listing them here is what guarantees the sheet matches the screen.
     ///
     /// Printing rasterizes the lines here rather than stroking them into the PDF
     /// as vector, which is what keeps the two identical for free. It also keeps
@@ -91,6 +93,11 @@ impl<'window> Renderer<'window> {
         draw_cache.meshes.values().for_each(|mesh| {
             engine_ink.draw_piece_mesh(ctx, selection_mode, render_pass, mesh);
         });
+        // The images the user placed, over everything else - they are
+        // decorations stamped onto the printout, not something to tuck under it.
+        draw_cache.image_boxes.values().for_each(|image_box| {
+            engine_ink.draw_image_box(ctx, render_pass, image_box);
+        });
     }
 }
 
@@ -119,5 +126,12 @@ impl SelectManager {
         draw_cache.meshes.values().for_each(|mesh| {
             self.select_engine.draw_piece_mesh(ctx, render_pass, mesh, mask);
         });
+        // Last, and writing depth, so an image shadows the elements it covers:
+        // a click has to hit the picture the user can actually see.
+        if mask.intersects(SelectionMask::IMAGE_BOXES) {
+            draw_cache.image_boxes.values().for_each(|image_box| {
+                self.select_engine.draw_image_box(ctx, render_pass, image_box);
+            });
+        }
     }
 }

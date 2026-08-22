@@ -164,7 +164,7 @@ impl MultiselectTool for pp_editor::tool::SelectBoxTool {
                     .collect();
                 elements.dedup_by_key(|pixel| {
                     let mesh_id: MeshId = KeyData::from_ffi(pixel.mesh_id).into();
-                    match result.area.mask {
+                    match result.area.mask.intersection(SelectionMask::ELEMENTS) {
                         SelectionMask::VERTS | SelectionMask::EDGES => (mesh_id, pixel.el_id),
                         SelectionMask::FACES | SelectionMask::PIECES => (mesh_id, pixel.f_id),
                         _ => (mesh_id, pixel.f_id),

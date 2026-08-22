@@ -1,4 +1,4 @@
-use pp_editor::tool::RotateTool;
+use pp_editor::tool::{RotateTool, ScaleTool};
 
 use crate::gpu::{self, shared::bind_group_layouts::BindGroup};
 
@@ -24,6 +24,10 @@ impl RotateToolUniform {
     }
 }
 
+/// The pivot-to-cursor guide line.
+///
+/// Shared with the scale tool, which needs exactly the same overlay: a dashed
+/// line from the point the gesture turns about out to where the mouse is.
 #[derive(Debug, Clone)]
 pub struct RotateToolGPU {
     buf: gpu::UniformBuf,
@@ -38,7 +42,7 @@ impl RotateToolGPU {
         })
     }
 
-    pub fn new(ctx: &gpu::Context, _: &RotateTool) -> Self {
+    pub fn new(ctx: &gpu::Context) -> Self {
         let buf = gpu::UniformBuf::new(
             ctx,
             "tool.rotate".to_string(),
@@ -56,13 +60,31 @@ impl RotateToolGPU {
 
     pub fn sync(&mut self, ctx: &gpu::Context, tool: &mut RotateTool) {
         if tool.is_dirty {
-            let uniform = RotateToolUniform {
-                center_pos: tool.center_pos.into(),
-                curr_pos: tool.curr_pos.unwrap_or(tool.center_pos).into(),
-            };
-            self.buf.update(ctx, &[uniform]);
+            self.update(ctx, tool.center_pos, tool.curr_pos);
             tool.is_dirty = false;
         }
+    }
+
+    pub fn sync_scale(&mut self, ctx: &gpu::Context, tool: &mut ScaleTool) {
+        if tool.is_dirty {
+            self.update(ctx, tool.center_pos, tool.curr_pos);
+            tool.is_dirty = false;
+        }
+    }
+
+    fn update(
+        &mut self,
+        ctx: &gpu::Context,
+        center_pos: cgmath::Point2<f32>,
+        curr_pos: Option<cgmath::Point2<f32>>,
+    ) {
+        self.buf.update(
+            ctx,
+            &[RotateToolUniform {
+                center_pos: center_pos.into(),
+                curr_pos: curr_pos.unwrap_or(center_pos).into(),
+            }],
+        );
     }
 
     pub fn bind(&self, render_pass: &mut wgpu::RenderPass) {

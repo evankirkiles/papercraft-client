@@ -35,6 +35,19 @@ pub struct Image {
     pub format: Format,
 }
 
+impl Image {
+    /// Decodes an encoded image file (PNG / JPEG) into RGBA8 pixels.
+    ///
+    /// Everything upstream of the GPU works in one format, so this normalizes
+    /// rather than preserving the source's channel layout. Returns `None` if the
+    /// bytes aren't an image we can read.
+    pub fn decode(bytes: &[u8], label: String) -> Option<Self> {
+        let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        Some(Self { label, pixels: rgba.into_raw(), width, height, format: Format::R8G8B8A8 })
+    }
+}
+
 impl Default for Image {
     fn default() -> Self {
         Self {

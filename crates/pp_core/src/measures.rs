@@ -92,6 +92,16 @@ where
         }
     }
 
+    /// Maps a position within this rect back into NDC, the inverse of
+    /// [`Self::ndc`].
+    pub fn to_ndc(&self, point: cgmath::Point2<T>) -> cgmath::Point2<T> {
+        let two = T::one() + T::one();
+        cgmath::Point2::new(
+            two * (point.x - self.x) / self.width - T::one(),
+            T::one() - two * (point.y - self.y) / self.height,
+        )
+    }
+
     /// Maps a point in NDC into a position within this rect
     pub fn ndc(&self, ndc: cgmath::Point2<T>) -> cgmath::Point2<T> {
         let two = T::one() + T::one();

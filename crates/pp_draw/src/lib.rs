@@ -139,7 +139,11 @@ impl<'window> Renderer<'window> {
             .viewports
             .values()
             .any(|viewport| viewport.bounds.is_dirty || viewport.camera_is_dirty());
-        geometry_changed || view_changed
+        // Moving an image changes what a click hits, and an image occludes the
+        // elements beneath it in the select buffer, so a dragged picture
+        // invalidates it just as moved geometry does.
+        let images_changed = state.image_boxes.values().any(|image_box| image_box.is_dirty);
+        geometry_changed || view_changed || images_changed
     }
 
     /// Synchronizes the DrawCache with the App's current state.
@@ -153,6 +157,7 @@ impl<'window> Renderer<'window> {
 
         self.draw_cache.prepare_meshes(&self.ctx, state);
         self.draw_cache.prepare_materials(&self.ctx, state);
+        self.draw_cache.prepare_image_boxes(&self.ctx, state);
         self.draw_cache.prepare_print(&self.ctx, state);
         self.draw_cache.prepare_settings(&self.ctx, editor);
         self.draw_cache.prepare_viewports(&self.ctx, editor);

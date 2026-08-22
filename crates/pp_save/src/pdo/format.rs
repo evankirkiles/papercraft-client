@@ -166,11 +166,28 @@ pub struct Part {
     pub bbox: [f64; 4],
 }
 
+/// An image the author placed on the unfolded pages.
+///
+/// Pepakura's own decoration layer: a picture pinned to the page plane rather
+/// than mapped onto the model, printed along with the parts.
+#[derive(Debug, Clone)]
+pub struct PlacedImage {
+    /// Where it sits on the page plane: `[left, top, width, height]` in
+    /// millimetres, the same shape and origin as [`Part::bbox`].
+    pub bbox: [f64; 4],
+    /// Whether Pepakura draws it over the parts rather than under them. The two
+    /// are stored as separate lists in the file.
+    pub over: bool,
+    pub texture: Texture,
+}
+
 #[derive(Debug, Clone)]
 pub struct Unfold {
     /// Multiplier taking the model's 3D units to unfolded millimetres.
     pub scale: f64,
     pub parts: Vec<Part>,
+    /// Images pinned to the pages, over-the-parts ones first.
+    pub images: Vec<PlacedImage>,
 }
 
 /// Page geometry, in millimetres.
@@ -360,14 +377,16 @@ impl Document {
                     r.string(wide, shift)?;
                 }
             }
-            for _ in 0..2 {
-                // images placed over, then under, the unfolded parts
+            // Images placed over, then under, the unfolded parts
+            let mut images = Vec::new();
+            for over in [true, false] {
                 for _ in 0..r.i32()?.max(0) {
-                    r.take(32)?;
-                    read_texture(&mut r)?;
+                    let bbox = [r.f64()?, r.f64()?, r.f64()?, r.f64()?];
+                    let texture = read_texture(&mut r)?;
+                    images.push(PlacedImage { bbox, over, texture });
                 }
             }
-            unfold = Some(Unfold { scale, parts });
+            unfold = Some(Unfold { scale, parts, images });
         }
 
         Ok(Document {
@@ -461,6 +480,61 @@ mod tests {
         data.push(0);
         let mut r = Reader::new(&data);
         assert_eq!(r.string(false, shift).unwrap(), "en-US");
+    }
+
+    /// A zlib-deflated `width` x `height` RGB block, as `read_texture` expects.
+    fn texture_blob(width: i32, height: i32, fill: u8) -> Vec<u8> {
+        let raw = vec![fill; (width * height * 3) as usize];
+        let deflated = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
+        let mut out = Vec::new();
+        out.extend_from_slice(&width.to_le_bytes());
+        out.extend_from_slice(&height.to_le_bytes());
+        out.extend_from_slice(&(deflated.len() as i32).to_le_bytes());
+        out.extend_from_slice(&deflated);
+        out
+    }
+
+    /// The images Pepakura pins to the pages sit between the text blocks and the
+    /// settings, each one a `Part`-shaped box followed by its pixels. Getting
+    /// the box wrong would not only lose the images, it would desynchronize the
+    /// reader for everything after them - which is why this asserts on the page
+    /// setup that trails it too.
+    #[test]
+    fn placed_images_are_read_with_their_boxes() {
+        let mut data = Vec::new();
+        // Two over-the-parts images, then one underneath
+        data.extend_from_slice(&2i32.to_le_bytes());
+        for (i, bbox) in [[1.0, 2.0, 30.0, 40.0], [5.5, 6.5, 10.0, 10.0]].iter().enumerate() {
+            for v in bbox {
+                data.extend_from_slice(&(*v as f64).to_le_bytes());
+            }
+            data.extend_from_slice(&texture_blob(2, 3, i as u8 + 1));
+        }
+        data.extend_from_slice(&1i32.to_le_bytes());
+        for v in [0.0f64, 0.0, 100.0, 100.0] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        data.extend_from_slice(&texture_blob(1, 1, 9));
+
+        let mut r = Reader::new(&data);
+        let mut images = Vec::new();
+        for over in [true, false] {
+            for _ in 0..r.i32().unwrap().max(0) {
+                let bbox = [r.f64().unwrap(), r.f64().unwrap(), r.f64().unwrap(), r.f64().unwrap()];
+                let texture = read_texture(&mut r).unwrap();
+                images.push(PlacedImage { bbox, over, texture });
+            }
+        }
+
+        assert_eq!(images.len(), 3);
+        assert_eq!(images[0].bbox, [1.0, 2.0, 30.0, 40.0]);
+        assert_eq!((images[0].texture.width, images[0].texture.height), (2, 3));
+        assert_eq!(images[0].texture.rgb.len(), 2 * 3 * 3);
+        assert!(images[0].texture.rgb.iter().all(|&b| b == 1));
+        assert!(images[0].over && images[1].over);
+        assert!(!images[2].over, "the second list is the under-the-parts one");
+        // ...and the reader is left exactly at the end, not adrift inside a blob
+        assert!(r.i32().is_err(), "the whole block should have been consumed");
     }
 
     #[test]

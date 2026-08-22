@@ -1,11 +1,12 @@
 use pp_core::MaterialId;
 use pp_editor::state::SelectionMode;
 
-use crate::{cache, gpu};
+use crate::{cache, cache::image_box::ImageBoxGPU, gpu};
 
 mod flap_overink;
 mod flaps;
 mod flaps_lines;
+mod image;
 mod lines;
 mod lines_cut;
 mod points;
@@ -53,6 +54,10 @@ pub enum DepthClass {
     CutLine = 6,
     /// Vertex points.
     Vertex = 7,
+    /// Images the user placed on the pages. Above everything - they are
+    /// decorations stamped onto the printout, so a picture dropped over a piece
+    /// covers it rather than hiding under it.
+    Image = 8,
 }
 
 impl DepthClass {
@@ -70,6 +75,7 @@ impl DepthClass {
                 Self::FoldLine => &[("depth_class", 5.0)],
                 Self::CutLine => &[("depth_class", 6.0)],
                 Self::Vertex => &[("depth_class", 7.0)],
+                Self::Image => &[("depth_class", 8.0)],
             },
             ..Default::default()
         }
@@ -87,6 +93,7 @@ pub struct InkEngine {
     flaps: flaps::FlapsProgram,
     flaps_lines: flaps_lines::FlapsLinesProgram,
     flap_overink: flap_overink::FlapOverinkProgram,
+    image: image::ImageProgram,
 }
 
 impl InkEngine {
@@ -106,6 +113,7 @@ impl InkEngine {
             flaps: flaps::FlapsProgram::new(ctx, sample_count),
             flaps_lines: flaps_lines::FlapsLinesProgram::new(ctx, sample_count),
             flap_overink: flap_overink::FlapOverinkProgram::new(ctx, sample_count),
+            image: image::ImageProgram::new(ctx, sample_count),
         }
     }
 
@@ -157,6 +165,16 @@ impl InkEngine {
         material_id: &MaterialId,
     ) {
         self.flap_overink.draw_piece_mesh_with_material(ctx, render_pass, mesh, material_id);
+    }
+
+    /// Draws one of the images the user placed on the pages.
+    pub fn draw_image_box(
+        &self,
+        ctx: &gpu::Context,
+        render_pass: &mut wgpu::RenderPass,
+        image_box: &ImageBoxGPU,
+    ) {
+        self.image.draw(ctx, render_pass, image_box);
     }
 
     pub fn draw_mesh(

@@ -25,6 +25,9 @@ pub enum ToolGPU {
     SelectBox(SelectBoxToolGPU),
     SelectPaint(SelectPaintToolGPU),
     Rotate(RotateToolGPU),
+    /// Scale draws the same guide line as rotate, so it reuses those resources
+    /// rather than carrying a duplicate uniform and shader of its own.
+    Scale(RotateToolGPU),
     Translate(TranslateToolGPU),
 }
 
@@ -34,7 +37,8 @@ impl ToolGPU {
         match tool {
             Tool::SelectBox(tool) => Self::SelectBox(SelectBoxToolGPU::new(ctx, tool)),
             Tool::SelectPaint(tool) => Self::SelectPaint(SelectPaintToolGPU::new(ctx, tool)),
-            Tool::Rotate(tool) => Self::Rotate(RotateToolGPU::new(ctx, tool)),
+            Tool::Rotate(_) => Self::Rotate(RotateToolGPU::new(ctx)),
+            Tool::Scale(_) => Self::Scale(RotateToolGPU::new(ctx)),
             Tool::Translate(tool) => Self::Translate(TranslateToolGPU::new(ctx, tool)),
         }
     }

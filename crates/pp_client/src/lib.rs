@@ -19,6 +19,7 @@ use crate::command::sync::SyncConnectionConfig;
 mod command;
 mod editor;
 mod event;
+mod image;
 mod keyboard;
 mod print;
 mod store;
@@ -209,6 +210,27 @@ impl App {
             reject,
         ));
         Ok(())
+    }
+
+    /// Places an uploaded image onto the pages, at `(x, y)` in logical canvas
+    /// pixels - i.e. where the user dropped it.
+    ///
+    /// `bytes` is the encoded file (PNG / JPEG) as it came off disk. It rides
+    /// along inside the resulting command, which is how the server and any
+    /// other clients get a copy; the image itself is then part of the document
+    /// and is written into the save file.
+    ///
+    /// Errors if the drop didn't land on a 2D page view, or if the bytes aren't
+    /// an image we can read.
+    pub fn add_image(&mut self, bytes: &[u8], x: f32, y: f32) -> Result<(), JsError> {
+        let command = {
+            let mut state = self.state.borrow_mut();
+            image::add_image_command(&mut state, &self.editor, bytes, cgmath::Point2::new(x, y))?
+        };
+        self.history
+            .borrow_mut()
+            .execute(&mut self.state.borrow_mut(), command)
+            .map_err(|_| JsError::new("Failed to place the image."))
     }
 
     /// Returns a snapshot of the editor's state

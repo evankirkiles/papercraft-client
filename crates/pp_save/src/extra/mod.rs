@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::extra::{cut::CutPrimitiveAttributes, piece::PiecePrimitiveAttributes};
 
 pub(super) mod cut;
+pub(super) mod image_box;
 pub(super) mod page;
 pub(super) mod piece;
 
@@ -51,4 +52,9 @@ pub struct PapercraftExtra {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub print: Option<pp_core::print::PrintLayoutSettings>,
+    /// Images the user placed on the pages. Absent on save files written before
+    /// layout images existed, and on documents which have none.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_boxes: Option<Vec<image_box::ImageBoxExtra>>,
 }
