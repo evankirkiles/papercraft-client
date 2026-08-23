@@ -2,7 +2,9 @@
   "$schema": "https://turborepo.com/schema.json",
   "ui": "tui",
   "tasks": {
-    "lint": {},
+    "lint": {
+      "env": ["DEV"]
+    },
     "typecheck": {},
     "dev": {
       "persistent": true,

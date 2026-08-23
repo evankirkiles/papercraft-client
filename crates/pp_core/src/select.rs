@@ -4,7 +4,7 @@ use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 
 use crate::id::{self, Id};
-use crate::{ImageBoxId, MeshId, State};
+use crate::{ImageBoxId, MeshId, State, TextBoxId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SelectionActionType {
@@ -42,6 +42,9 @@ pub struct SelectionState {
     /// there is no vert / edge / face granularity to switch between.
     #[serde(default)]
     pub image_boxes: HashSet<ImageBoxId>,
+    /// Text placed on the pages, selected the same way images are.
+    #[serde(default)]
+    pub text_boxes: HashSet<TextBoxId>,
     pub is_dirty: bool,
 }
 
@@ -55,6 +58,7 @@ impl State {
                 self.selection.edges.clear();
                 self.selection.pieces.clear();
                 self.selection.image_boxes.clear();
+                self.selection.text_boxes.clear();
             }
             SelectionActionType::Select => {
                 self.meshes.iter().for_each(|(m_id, mesh)| {
@@ -72,6 +76,7 @@ impl State {
                     }));
                 });
                 self.selection.image_boxes.extend(self.image_boxes.keys().copied());
+                self.selection.text_boxes.extend(self.text_boxes.keys().copied());
             }
             SelectionActionType::Invert => todo!(),
         };
@@ -351,6 +356,35 @@ impl State {
             .iter()
             .copied()
             .filter(|id| self.image_boxes.contains_key(id))
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// Sets the selection state of a single text box.
+    pub fn select_text_box(&mut self, id: &TextBoxId, action: SelectionActionType) {
+        let selected = match action {
+            SelectionActionType::Deselect => false,
+            SelectionActionType::Select => true,
+            SelectionActionType::Invert => !self.selection.text_boxes.contains(id),
+        };
+        if selected {
+            self.selection.text_boxes.insert(*id);
+        } else {
+            self.selection.text_boxes.remove(id);
+        }
+        self.selection.is_dirty = true;
+    }
+
+    /// The selected text boxes which still exist, in id order. Sorted and
+    /// filtered for the same reasons as [`Self::get_selected_image_boxes`].
+    pub fn get_selected_text_boxes(&self) -> Vec<TextBoxId> {
+        let mut ids: Vec<_> = self
+            .selection
+            .text_boxes
+            .iter()
+            .copied()
+            .filter(|id| self.text_boxes.contains_key(id))
             .collect();
         ids.sort();
         ids

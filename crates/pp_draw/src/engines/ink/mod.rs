@@ -1,7 +1,7 @@
 use pp_core::MaterialId;
 use pp_editor::state::SelectionMode;
 
-use crate::{cache, cache::image_box::ImageBoxGPU, gpu};
+use crate::{cache, cache::placed_quad::PlacedQuadGPU, cache::text_box::TextBoxGPU, gpu};
 
 mod flap_overink;
 mod flaps;
@@ -11,6 +11,7 @@ mod lines;
 mod lines_cut;
 mod points;
 mod surface;
+mod text;
 mod tris;
 
 /// What a draw *is*, which fixes where it sits in the stack of coplanar
@@ -94,6 +95,7 @@ pub struct InkEngine {
     flaps_lines: flaps_lines::FlapsLinesProgram,
     flap_overink: flap_overink::FlapOverinkProgram,
     image: image::ImageProgram,
+    text: text::TextProgram,
 }
 
 impl InkEngine {
@@ -114,6 +116,7 @@ impl InkEngine {
             flaps_lines: flaps_lines::FlapsLinesProgram::new(ctx, sample_count),
             flap_overink: flap_overink::FlapOverinkProgram::new(ctx, sample_count),
             image: image::ImageProgram::new(ctx, sample_count),
+            text: text::TextProgram::new(ctx, sample_count),
         }
     }
 
@@ -168,13 +171,23 @@ impl InkEngine {
     }
 
     /// Draws one of the images the user placed on the pages.
-    pub fn draw_image_box(
+    pub fn draw_placed_quad(
         &self,
         ctx: &gpu::Context,
         render_pass: &mut wgpu::RenderPass,
-        image_box: &ImageBoxGPU,
+        quad: &PlacedQuadGPU,
     ) {
-        self.image.draw(ctx, render_pass, image_box);
+        self.image.draw(ctx, render_pass, quad);
+    }
+
+    /// Draws one text box: its glyphs, then its selection outline.
+    pub fn draw_text_box(
+        &self,
+        ctx: &gpu::Context,
+        render_pass: &mut wgpu::RenderPass,
+        text_box: &TextBoxGPU,
+    ) {
+        self.text.draw(ctx, render_pass, text_box);
     }
 
     pub fn draw_mesh(

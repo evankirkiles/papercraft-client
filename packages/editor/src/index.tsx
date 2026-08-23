@@ -5,6 +5,7 @@ import BoundsPanel from "./components/BoundsPanel";
 import Viewport from "./components/Editor";
 import HelpButton from "./components/HelpButton";
 import MainControls from "./components/MainControls";
+import TextStyleMenu from "./components/TextStyleMenu";
 import { EditorProvider } from "./contexts/EditorContext";
 import { EngineProvider } from "./contexts/EngineContext";
 import { ThemeProvider } from "./contexts/theme";
@@ -24,6 +25,7 @@ export function Engine() {
               </div>
               <HelpButton />
               <BoundsPanel />
+              <TextStyleMenu />
             </section>
           </EditorProvider>
         </EngineProvider>

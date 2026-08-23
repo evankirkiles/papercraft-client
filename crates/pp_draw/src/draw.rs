@@ -93,10 +93,15 @@ impl<'window> Renderer<'window> {
         draw_cache.meshes.values().for_each(|mesh| {
             engine_ink.draw_piece_mesh(ctx, selection_mode, render_pass, mesh);
         });
-        // The images the user placed, over everything else - they are
+        // The images and text the user placed, over everything else - they are
         // decorations stamped onto the printout, not something to tuck under it.
-        draw_cache.image_boxes.values().for_each(|image_box| {
-            engine_ink.draw_image_box(ctx, render_pass, image_box);
+        // Text after images, matching the depth slots `prepare_text_boxes`
+        // hands out.
+        draw_cache.image_boxes.values().for_each(|quad| {
+            engine_ink.draw_placed_quad(ctx, render_pass, quad);
+        });
+        draw_cache.text_boxes.values().for_each(|text_box| {
+            engine_ink.draw_text_box(ctx, render_pass, text_box);
         });
     }
 }
@@ -126,11 +131,16 @@ impl SelectManager {
         draw_cache.meshes.values().for_each(|mesh| {
             self.select_engine.draw_piece_mesh(ctx, render_pass, mesh, mask);
         });
-        // Last, and writing depth, so an image shadows the elements it covers:
-        // a click has to hit the picture the user can actually see.
+        // Last, and writing depth, so a placed quad shadows the elements it
+        // covers: a click has to hit the thing the user can actually see.
         if mask.intersects(SelectionMask::IMAGE_BOXES) {
-            draw_cache.image_boxes.values().for_each(|image_box| {
-                self.select_engine.draw_image_box(ctx, render_pass, image_box);
+            draw_cache.image_boxes.values().for_each(|quad| {
+                self.select_engine.draw_placed_quad(ctx, render_pass, quad);
+            });
+        }
+        if mask.intersects(SelectionMask::TEXT_BOXES) {
+            draw_cache.text_boxes.values().for_each(|text_box| {
+                self.select_engine.draw_text_box(ctx, render_pass, text_box);
             });
         }
     }

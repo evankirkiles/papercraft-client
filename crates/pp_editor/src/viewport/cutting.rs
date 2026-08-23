@@ -1,5 +1,5 @@
 use cgmath::{ElementWise, EuclideanSpace, Transform};
-use pp_core::{id::FaceId, ImageBoxId, MeshId};
+use pp_core::{id::FaceId, ImageBoxId, MeshId, TextBoxId};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -27,6 +27,7 @@ impl CuttingViewport {
         bounds: &ViewportBounds,
         pieces: &[(MeshId, FaceId)],
         image_boxes: &[ImageBoxId],
+        text_boxes: &[TextBoxId],
     ) -> Result<(cgmath::Point3<f32>, cgmath::Point2<f32>), ()> {
         let vert_pos: Vec<_> = pieces
             .iter()
@@ -57,6 +58,12 @@ impl CuttingViewport {
                     .iter()
                     .filter_map(|id| state.image_boxes.get(id))
                     .map(|image_box| image_box.center()),
+            )
+            .chain(
+                text_boxes
+                    .iter()
+                    .filter_map(|id| state.text_boxes.get(id))
+                    .map(|text_box| text_box.center()),
             )
             .collect();
         let count = vert_pos.len();

@@ -21,6 +21,9 @@ bitflags! {
         /// set in every selection mode - an image is a single object, with no
         /// vert / edge / face granularity to pick between.
         const IMAGE_BOXES = 1 << 4;
+        /// Text placed on the pages. Set in every selection mode, for the same
+        /// reason images are.
+        const TEXT_BOXES = 1 << 5;
     }
 }
 
@@ -38,8 +41,15 @@ impl SelectionMask {
 /// [`pp_core::ImageBoxId`], and `el_id` is unused.
 ///
 /// A face index is a position in a mesh's face list, so this is not a value any
-/// real face can take. Mirrored by `PIXEL_KIND_IMAGE_BOX` in `image.wgsl`.
+/// real face can take. Written into the select buffer by `image.wgsl`, which
+/// takes it from the quad's uniform rather than hardcoding it.
 pub const PIXEL_KIND_IMAGE_BOX: u32 = u32::MAX;
+
+/// The [`PixelData::f_id`] of a pixel belonging to a text box, with
+/// `mesh_id` holding the [`pp_core::TextBoxId`]. Neighbours
+/// [`PIXEL_KIND_IMAGE_BOX`] at the top of the range, out of reach of any real
+/// face index for the same reason.
+pub const PIXEL_KIND_TEXT_BOX: u32 = u32::MAX - 1;
 
 /// An area on which to perform a selection action
 #[derive(Debug, Copy, Clone)]

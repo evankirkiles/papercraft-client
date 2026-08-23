@@ -21,7 +21,6 @@ new_key_type! {
     pub struct ImageId;
     pub struct SamplerId;
     pub struct PageId;
-    pub struct TextBoxId;
 }
 
 /// A layout image's identity, stable across clients.
@@ -33,6 +32,12 @@ new_key_type! {
 /// images at once can't collide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ImageBoxId(pub u64);
+
+/// A text box's identity, stable across clients, for exactly the same reasons
+/// as [`ImageBoxId`] - it is minted by the command that creates the box, so it
+/// cannot be a slotmap key handed out by whichever peer ran first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct TextBoxId(pub u64);
 
 /// A content-addressed id for an uploaded image: the FNV-1a hash of the encoded
 /// file bytes.
@@ -88,10 +93,11 @@ pub struct State {
 
     // Print-related entities
     pub printing: print::PrintLayout,
-    pub text_boxes: SlotMap<TextBoxId, print::TextBox>,
     /// Images placed on the pages, keyed by an id their creating command
     /// carries so every peer agrees on which box is which.
     pub image_boxes: BTreeMap<ImageBoxId, print::ImageBox>,
+    /// Text placed on the pages, keyed the same way as `image_boxes`.
+    pub text_boxes: BTreeMap<TextBoxId, print::TextBox>,
     /// Where each uploaded image landed in `images`. Image boxes reference an
     /// asset id rather than an `ImageId` so that a command naming one means the
     /// same picture on every client, whatever order their slotmaps filled up in.

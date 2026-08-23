@@ -1,9 +1,10 @@
-use crate::{cache, cache::image_box::ImageBoxGPU, gpu, select};
+use crate::{cache, cache::placed_quad::PlacedQuadGPU, gpu, select};
 
 mod image;
 mod lines;
 mod points;
 mod surface;
+mod text;
 mod tris;
 
 #[derive(Debug)]
@@ -13,6 +14,7 @@ pub(crate) struct SelectEngine {
     tris: tris::TrisProgram,
     surface: surface::SurfaceProgram,
     image: image::ImageProgram,
+    text: text::TextProgram,
 }
 
 impl SelectEngine {
@@ -23,6 +25,7 @@ impl SelectEngine {
             tris: tris::TrisProgram::new(ctx),
             surface: surface::SurfaceProgram::new(ctx),
             image: image::ImageProgram::new(ctx),
+            text: text::TextProgram::new(ctx),
         }
     }
 
@@ -66,12 +69,21 @@ impl SelectEngine {
         }
     }
 
-    pub fn draw_image_box(
+    pub fn draw_placed_quad(
         &self,
         ctx: &gpu::Context,
         render_pass: &mut wgpu::RenderPass,
-        image_box: &ImageBoxGPU,
+        quad: &PlacedQuadGPU,
     ) {
-        self.image.draw(ctx, render_pass, image_box);
+        self.image.draw(ctx, render_pass, quad);
+    }
+
+    pub fn draw_text_box(
+        &self,
+        ctx: &gpu::Context,
+        render_pass: &mut wgpu::RenderPass,
+        text_box: &crate::cache::text_box::TextBoxGPU,
+    ) {
+        self.text.draw(ctx, render_pass, text_box);
     }
 }

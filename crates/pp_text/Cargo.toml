@@ -1,0 +1,16 @@
+[package]
+name = "pp_text"
+description = "Native text shaping and layout for the Paperarium engine"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+# Internal:
+pp_core.workspace = true
+# External:
+cosmic-text.workspace = true
+log.workspace = true

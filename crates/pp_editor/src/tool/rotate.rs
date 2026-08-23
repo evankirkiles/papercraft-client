@@ -1,5 +1,5 @@
 use cgmath::{EuclideanSpace, InnerSpace, Matrix4, Rad, SquareMatrix, Transform};
-use pp_core::{id, transform_pieces::TransformPiecesCommand, ImageBoxId, MeshId};
+use pp_core::{id, transform_pieces::TransformPiecesCommand, ImageBoxId, MeshId, TextBoxId};
 
 use crate::viewport::{cutting::CuttingViewport, ViewportBounds};
 
@@ -21,6 +21,8 @@ pub struct RotateTool {
     pub pieces: Vec<(MeshId, id::FaceId)>,
     /// Which layout images are being affected by this rotation
     pub image_boxes: Vec<ImageBoxId>,
+    /// Which text boxes are being affected by this rotation
+    pub text_boxes: Vec<TextBoxId>,
     /// The amount each piece is translated by
     pub transform: cgmath::Matrix4<f32>,
     /// Whether or not the tool's internal state has changed
@@ -35,13 +37,14 @@ impl CuttingViewport {
     ) -> Result<RotateTool, ToolCreationError> {
         let pieces = state.get_selected_pieces();
         let image_boxes = state.get_selected_image_boxes();
-        if pieces.is_empty() && image_boxes.is_empty() {
+        let text_boxes = state.get_selected_text_boxes();
+        if pieces.is_empty() && image_boxes.is_empty() && text_boxes.is_empty() {
             return Err(ToolCreationError::NoSelection);
         };
 
         // Get the center position of all the selected items
         let (center_pos_world, center_pos_screen) = self
-            .get_center(state, bounds, &pieces, &image_boxes)
+            .get_center(state, bounds, &pieces, &image_boxes, &text_boxes)
             .map_err(|()| ToolCreationError::NoSelection)?;
 
         Ok(RotateTool {
@@ -51,6 +54,7 @@ impl CuttingViewport {
             curr_pos: None,
             pieces,
             image_boxes,
+            text_boxes,
             transform: cgmath::Matrix4::identity(),
             is_dirty: true,
         })
@@ -99,12 +103,22 @@ impl RotateTool {
                 image_box.transform_by(diff);
             }
         });
+        self.text_boxes.iter().for_each(|id| {
+            if let Some(text_box) = state.text_boxes.get_mut(id) {
+                text_box.transform_by(diff);
+            }
+        });
         self.transform = transform;
     }
 }
 
 impl From<RotateTool> for TransformPiecesCommand {
     fn from(val: RotateTool) -> Self {
-        Self { pieces: val.pieces, image_boxes: val.image_boxes, delta: val.transform }
+        Self {
+            pieces: val.pieces,
+            image_boxes: val.image_boxes,
+            text_boxes: val.text_boxes,
+            delta: val.transform,
+        }
     }
 }

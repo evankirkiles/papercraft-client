@@ -52,8 +52,19 @@ its lines rasterized (below).
   away mid-print pauses it until you switch back. Inherent to the frame-driven
   design in [`print`](../crates/pp_client/src/print.rs), which exists because
   `map_async` can only complete on the browser's event loop.
-- `TextBox` and `ImageBox` ([`print`](../crates/pp_core/src/print/)) are stubs:
-  they live in `State` but nothing renders them or associates them with a page.
+- Text is drawn from a glyph atlas rasterized at a fixed 300 DPI
+  ([`pp_text`](../crates/pp_text/)), so it softens past roughly 3-4x zoom. The
+  fix is to key glyphs by their on-screen pixel size, quantised to powers of
+  two; cosmic-text's `CacheKey` already carries the size.
+- Colour glyphs (emoji) are dropped rather than drawn: the atlas is
+  single-channel coverage. Needs an RGBA companion atlas.
+- Text hit-testing uses the whole box, not the glyph coverage, so the
+  transparent margin around a line of text is clickable. The same trade an
+  image box makes, and the alternative - having to click the stroke of a
+  letter - is worse.
+- The `.pdo` importer still parses and discards Pepakura's text records
+  ([`pdo/format.rs`](../crates/pp_save/src/pdo/format.rs)). Now that text is
+  shaped natively it could create real text boxes.
 - Every shader redeclares `struct ThemeSizes`, so adding a theme size means
   editing all of `engines/**/shaders/`. Worth generating or sharing.
 - `pp_draw` and `pp_client` have no tests, so nothing covers `PrintTarget`,

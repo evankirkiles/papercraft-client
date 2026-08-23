@@ -1,4 +1,4 @@
-use crate::cache::image_box::ImageBoxGPU;
+use crate::cache::placed_quad::PlacedQuadGPU;
 use crate::gpu;
 
 use super::DepthClass;
@@ -19,7 +19,7 @@ impl ImageProgram {
         Self {
             pipeline: ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("ink.image"),
-                layout: Some(&ctx.shared.pipeline_layouts.image_box),
+                layout: Some(&ctx.shared.pipeline_layouts.placed_quad),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
@@ -80,11 +80,11 @@ impl ImageProgram {
         &self,
         ctx: &gpu::Context,
         render_pass: &mut wgpu::RenderPass,
-        image_box: &ImageBoxGPU,
+        quad: &PlacedQuadGPU,
     ) {
         render_pass.set_pipeline(&self.pipeline);
         render_pass.set_vertex_buffer(0, ctx.shared.buffers.rect.slice(..));
-        image_box.bind(render_pass);
+        quad.bind(render_pass);
         render_pass.draw(0..4, 0..1);
     }
 }

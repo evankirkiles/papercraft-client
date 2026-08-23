@@ -1,5 +1,5 @@
 use cgmath::{EuclideanSpace, InnerSpace, Matrix4, MetricSpace, SquareMatrix, Transform};
-use pp_core::{transform_pieces::TransformPiecesCommand, ImageBoxId};
+use pp_core::{transform_pieces::TransformPiecesCommand, ImageBoxId, TextBoxId};
 
 use crate::viewport::{cutting::CuttingViewport, ViewportBounds};
 
@@ -29,6 +29,8 @@ pub struct ScaleTool {
 
     /// Which layout images are being affected by this scale
     pub image_boxes: Vec<ImageBoxId>,
+    /// Which text boxes are being affected by this scaling
+    pub text_boxes: Vec<TextBoxId>,
     /// The amount each image is scaled by
     pub transform: cgmath::Matrix4<f32>,
     /// Whether or not the tool's internal state has changed
@@ -42,12 +44,13 @@ impl CuttingViewport {
         bounds: &ViewportBounds,
     ) -> Result<ScaleTool, ToolCreationError> {
         let image_boxes = state.get_selected_image_boxes();
-        if image_boxes.is_empty() {
+        let text_boxes = state.get_selected_text_boxes();
+        if image_boxes.is_empty() && text_boxes.is_empty() {
             return Err(ToolCreationError::NoSelection);
         };
 
         let (center_pos_world, center_pos_screen) = self
-            .get_center(state, bounds, &[], &image_boxes)
+            .get_center(state, bounds, &[], &image_boxes, &text_boxes)
             .map_err(|()| ToolCreationError::NoSelection)?;
 
         Ok(ScaleTool {
@@ -56,6 +59,7 @@ impl CuttingViewport {
             start_pos: None,
             curr_pos: None,
             image_boxes,
+            text_boxes,
             transform: cgmath::Matrix4::identity(),
             is_dirty: true,
         })
@@ -101,6 +105,11 @@ impl ScaleTool {
                 image_box.transform_by(diff);
             }
         });
+        self.text_boxes.iter().for_each(|id| {
+            if let Some(text_box) = state.text_boxes.get_mut(id) {
+                text_box.transform_by(diff);
+            }
+        });
         self.transform = transform;
     }
 
@@ -113,6 +122,11 @@ impl ScaleTool {
 
 impl From<ScaleTool> for TransformPiecesCommand {
     fn from(val: ScaleTool) -> Self {
-        Self { pieces: Vec::new(), image_boxes: val.image_boxes, delta: val.transform }
+        Self {
+            pieces: Vec::new(),
+            image_boxes: val.image_boxes,
+            text_boxes: val.text_boxes,
+            delta: val.transform,
+        }
     }
 }

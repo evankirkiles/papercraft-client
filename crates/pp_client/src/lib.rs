@@ -23,6 +23,7 @@ mod image;
 mod keyboard;
 mod print;
 mod store;
+mod text;
 mod tool;
 mod viewport;
 
@@ -57,6 +58,20 @@ pub struct App {
     renderer: Rc<RefCell<Option<pp_draw::Renderer<'static>>>>,
     /// The client-side state of the app
     editor: pp_editor::Editor,
+    /// The box being edited and what it looked like when the edit began.
+    ///
+    /// The panel's `<textarea>` writes straight into the document on every
+    /// keystroke, so this is the only record of the state an undo has to get
+    /// back to. Paired with `editor.state.editing_text`, which is what the rest
+    /// of the engine reads.
+    editing_before: Option<(pp_core::TextBoxId, pp_core::edit_text_box::TextContents)>,
+    /// The faces, the shaper and the shaped buffers behind every text box.
+    ///
+    /// Owned here rather than by the renderer because it is not a GPU resource:
+    /// it survives a canvas being detached and reattached, and it is what
+    /// writes measured bounds back into the document, which has to happen
+    /// whether or not there is anything to draw on.
+    text: pp_text::TextSystem,
 
     /// Callbacks for synchronizing internal state with React state
     callbacks: Rc<RefCell<AppCallbacks>>,
@@ -95,6 +110,8 @@ impl App {
             renderer,
             callbacks: Rc::new(RefCell::new(AppCallbacks::default())),
             editor: pp_editor::Editor::default(),
+            editing_before: None,
+            text: pp_text::TextSystem::new(),
             last_timestamp: None,
             print_job: None,
         }
@@ -275,8 +292,11 @@ impl App {
         let mut state = self.state.borrow_mut();
         let renderer = renderer.as_mut().ok_or(AppError::NoCanvasAttached)?;
         let state = state.deref_mut();
+        // Shaping comes first: it is what fills in each box's footprint, and
+        // both the page fitting above and the renderer below read that.
+        self.text.layout(state);
         state.fit_pages_to_pieces();
-        renderer.prepare(state, &mut self.editor);
+        renderer.prepare(state, &mut self.editor, &mut self.text);
         renderer.render(state, &self.editor);
         Ok(())
     }
@@ -422,6 +442,212 @@ impl App {
             .expect("set_print_layout command should never fail");
     }
 
+    /// Places an empty text box at `x`, `y` (logical canvas pixels) and starts
+    /// editing it, returning its id as a decimal string.
+    ///
+    /// The `T` keybind does this too; this is the same thing for a toolbar
+    /// button, which has a cursor position but no key event.
+    pub fn insert_text_box(&mut self, x: f32, y: f32) -> Result<String, JsError> {
+        let (id, command) = text::add_text_command_at(&self.editor, cgmath::Point2::new(x, y))?;
+        self.history
+            .borrow_mut()
+            .execute(&mut self.state.borrow_mut(), command)
+            .map_err(|e| JsError::new(&format!("{e:?}")))?;
+        {
+            let mut state = self.state.borrow_mut();
+            state.select_all(pp_core::select::SelectionActionType::Deselect);
+            state.select_text_box(&id, pp_core::select::SelectionActionType::Select);
+        }
+        self.begin_edit(id);
+        Ok(id.0.to_string())
+    }
+
+    /// Places an empty text box in the middle of the 2D view and starts editing
+    /// it, returning its id as a decimal string.
+    ///
+    /// The toolbar's way in. `T` needs the cursor to be over the pages to know
+    /// where to put the box; a button has no cursor, so it aims at the middle.
+    pub fn insert_text_box_centered(&mut self) -> Result<String, JsError> {
+        let (id, command) = text::add_text_command_centered(&self.editor)?;
+        self.history
+            .borrow_mut()
+            .execute(&mut self.state.borrow_mut(), command)
+            .map_err(|e| JsError::new(&format!("{e:?}")))?;
+        {
+            let mut state = self.state.borrow_mut();
+            state.select_all(pp_core::select::SelectionActionType::Deselect);
+            state.select_text_box(&id, pp_core::select::SelectionActionType::Select);
+        }
+        self.begin_edit(id);
+        Ok(id.0.to_string())
+    }
+
+    /// Marks `id` as being edited and snapshots it for the eventual undo.
+    ///
+    /// Any edit already in flight is committed first, so switching boxes leaves
+    /// one undo entry per box rather than merging them.
+    fn begin_edit(&mut self, id: pp_core::TextBoxId) {
+        if self.editing_before.is_some() {
+            let _ = self.commit_text_edit();
+        }
+        let before =
+            self.state.borrow().text_boxes.get(&id).map(pp_core::edit_text_box::TextContents::of);
+        if let Some(before) = before {
+            self.editing_before = Some((id, before));
+            self.editor.state.editing_text = Some(id);
+            self.editor.is_dirty = true;
+        }
+    }
+
+    /// Adds a font face from file bytes, returning the families it provided.
+    ///
+    /// Only the default family is compiled in; everything else arrives this
+    /// way, fetched by the client. Every box is reshaped afterwards, so text
+    /// that has been standing in a fallback snaps to its real face as soon as
+    /// the file lands - see [`pp_text::TextSystem::register_font`], which drops
+    /// the shaped buffers to make that happen.
+    ///
+    /// The bytes must be TTF or OTF. woff2 is a web transport wrapper that the
+    /// shaper cannot read.
+    pub fn register_font(&mut self, bytes: &[u8]) -> Vec<String> {
+        self.text.register_font(bytes.to_vec())
+    }
+
+    /// The font families some box asks for that aren't loaded yet, for the
+    /// client to go and fetch.
+    ///
+    /// Empty in the ordinary case. A family lands here when a document is
+    /// opened that names a face this session hasn't been given - which is most
+    /// documents, since only the default travels in the binary.
+    pub fn get_missing_fonts(&self) -> Vec<String> {
+        self.text.missing_families()
+    }
+
+    /// The box with an uncommitted edit, as a decimal string, if there is one.
+    ///
+    /// A string because a `TextBoxId` is a full `u64` and JavaScript's `number`
+    /// is not; see [`pp_editor::state::EditorState::editing_text`].
+    pub fn get_editing_text_box(&self) -> Option<String> {
+        self.editor.state.editing_text.map(|id| id.0.to_string())
+    }
+
+    /// Sets a text box's words, without recording a command.
+    ///
+    /// This is the live preview behind the panel's `<textarea>`: it runs on
+    /// every keystroke, so it deliberately does *not* touch the undo stack or
+    /// the multiplayer wire - a command per character would flood both. The
+    /// single coalesced [`Self::commit_text_edit`] at the end of the edit is
+    /// what makes it durable; see [`crate::text`].
+    ///
+    /// Reshaping is left to the next frame, which is what `needs_layout` is
+    /// for: the engine redraws the box in its new shape without anything here
+    /// having to know how wide the words are.
+    pub fn set_text_box_content(&mut self, id: &str, content: &str) -> Result<(), JsError> {
+        let id = pp_core::TextBoxId(id.parse()?);
+        let mut state = self.state.borrow_mut();
+        let text_box = state.text_boxes.get_mut(&id).ok_or(text::TextError::NoSuchBox)?;
+        if text_box.content == content {
+            return Ok(());
+        }
+        content.clone_into(&mut text_box.content);
+        text_box.needs_layout = true;
+        text_box.is_dirty = true;
+        Ok(())
+    }
+
+    /// Starts editing an existing text box, named by its decimal-string id.
+    pub fn begin_text_edit(&mut self, id: &str) -> Result<(), JsError> {
+        let id = pp_core::TextBoxId(id.parse()?);
+        if !self.state.borrow().text_boxes.contains_key(&id) {
+            return Err(JsError::new("That text box no longer exists"));
+        }
+        self.begin_edit(id);
+        Ok(())
+    }
+
+    /// Ends the edit in flight, recording everything it changed as one undo
+    /// entry.
+    ///
+    /// Called when the field loses focus, the selection moves on, or the user
+    /// undoes. Committing an empty box leaves it in the document with nothing
+    /// to draw rather than deleting it - the user may be about to type into it
+    /// again, and `X` is how things get removed.
+    pub fn commit_text_edit(&mut self) -> Result<(), JsError> {
+        let Some((id, before)) = self.editing_before.take() else { return Ok(()) };
+        self.editor.state.editing_text = None;
+        self.editor.is_dirty = true;
+        let command = text::commit_text_command(&self.state.borrow(), id, before)?;
+        let Some(command) = command else { return Ok(()) };
+        self.history
+            .borrow_mut()
+            .execute(&mut self.state.borrow_mut(), command)
+            .map_err(|e| JsError::new(&format!("{e:?}")))?;
+        Ok(())
+    }
+
+    /// Abandons the edit in flight, putting the box back as it was.
+    ///
+    /// Unlike a commit this *reverts*: the live setters have already written
+    /// every keystroke into the document, so there is something to undo even
+    /// though nothing was ever recorded.
+    pub fn cancel_text_edit(&mut self) {
+        let Some((id, before)) = self.editing_before.take() else { return };
+        self.editor.state.editing_text = None;
+        self.editor.is_dirty = true;
+        let mut state = self.state.borrow_mut();
+        if let Some(text_box) = state.text_boxes.get_mut(&id) {
+            text_box.content = before.content;
+            text_box.style = before.style;
+            text_box.bounds = before.bounds;
+            text_box.needs_layout = true;
+            text_box.is_dirty = true;
+        }
+    }
+
+    /// The style of the selected text, if exactly one box is selected.
+    ///
+    /// `None` for a mixed or empty selection: the style panel has nothing
+    /// coherent to show for two boxes in different fonts.
+    pub fn get_selected_text_style(&self) -> Option<pp_core::print::TextStyle> {
+        let state = self.state.borrow();
+        let selected = state.get_selected_text_boxes();
+        let [id] = selected[..] else { return None };
+        state.text_boxes.get(&id).map(|text_box| text_box.style.clone())
+    }
+
+    /// The selected text box's id, words and style, if exactly one is selected.
+    ///
+    /// `None` for a mixed or empty selection: two boxes have no one string to
+    /// put in the field, and nothing to edit.
+    pub fn get_selected_text(&self) -> Option<text::SelectedText> {
+        let state = self.state.borrow();
+        let selected = state.get_selected_text_boxes();
+        let [id] = selected[..] else { return None };
+        state.text_boxes.get(&id).map(|text_box| text::SelectedText {
+            id: id.0.to_string(),
+            content: text_box.content.clone(),
+            style: text_box.style.clone(),
+        })
+    }
+
+    /// Restyles every selected text box, as one undoable step.
+    ///
+    /// The boxes reshape on the next frame, which is what resizes them to fit
+    /// the new face.
+    pub fn set_selected_text_style(&mut self, style: pp_core::print::TextStyle) {
+        let mut state = self.state.borrow_mut();
+        let mut history = self.history.borrow_mut();
+        for id in state.get_selected_text_boxes() {
+            let Some(text_box) = state.text_boxes.get(&id) else { continue };
+            let command =
+                pp_core::edit_text_box::EditTextBoxCommand::restyle(id, text_box, style.clone());
+            if command.is_noop() {
+                continue;
+            }
+            let _ = history.execute(&mut state, pp_core::CommandType::EditTextBox(command));
+        }
+    }
+
     /// Returns the real-world dimensions of the document's world-space
     /// bounding box, in centimeters (1 world unit = 1 cm). All-zero if there
     /// are no meshes / vertices. Unit formatting (cm vs. m) is left to JS.
@@ -441,6 +667,15 @@ impl App {
         &mut self,
         ev: &UserEvent,
     ) -> Result<ExternalEventHandleSuccess, ExternalEventHandleError> {
+        // 0. While a text box is being edited, the HTML overlay owns the
+        // keyboard. The client also declines to forward keystrokes aimed at a
+        // focused input, but that guard lives in JS and this one is what makes
+        // the invariant true regardless of who calls in: typing "grab" must not
+        // start a grab, a rotate and a box-select.
+        if self.editor.state.editing_text.is_some() && matches!(ev, UserEvent::KeyboardInput(_)) {
+            return Ok(ExternalEventHandleSuccess::ContinuePropagation);
+        }
+
         // 1. If a tool is active, it gets all input until canceled
         let res = match self.editor.active_tool.as_mut() {
             Some(t) => t.handle_event(&self.event_context, &mut self.editor.state, ev),

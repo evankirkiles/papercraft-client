@@ -221,6 +221,11 @@ impl State {
         // Images are on the pages too, so a picture dragged past the last sheet
         // has to grow the grid the same way a piece does.
         self.image_boxes.values().for_each(|image_box| extend(image_box.world_aabb()));
+        // ...and so does text, which is on the pages on exactly the same terms.
+        self.text_boxes
+            .values()
+            .filter(|text_box| text_box.is_drawable())
+            .for_each(|text_box| extend(text_box.world_aabb()));
         aabb
     }
 

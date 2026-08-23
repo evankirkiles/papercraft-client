@@ -143,11 +143,17 @@ impl<'window> Renderer<'window> {
         // elements beneath it in the select buffer, so a dragged picture
         // invalidates it just as moved geometry does.
         let images_changed = state.image_boxes.values().any(|image_box| image_box.is_dirty);
-        geometry_changed || view_changed || images_changed
+        let text_changed = state.text_boxes.values().any(|text_box| text_box.is_dirty);
+        geometry_changed || view_changed || images_changed || text_changed
     }
 
     /// Synchronizes the DrawCache with the App's current state.
-    pub fn prepare(&mut self, state: &mut pp_core::State, editor: &mut pp_editor::Editor) {
+    pub fn prepare(
+        &mut self,
+        state: &mut pp_core::State,
+        editor: &mut pp_editor::Editor,
+        text: &mut pp_text::TextSystem,
+    ) {
         // Must happen before the prepare_* calls below, which consume the very
         // dirty flags this reads
         if self.select_is_stale(state, editor) {
@@ -158,6 +164,7 @@ impl<'window> Renderer<'window> {
         self.draw_cache.prepare_meshes(&self.ctx, state);
         self.draw_cache.prepare_materials(&self.ctx, state);
         self.draw_cache.prepare_image_boxes(&self.ctx, state);
+        self.draw_cache.prepare_text_boxes(&self.ctx, state, text);
         self.draw_cache.prepare_print(&self.ctx, state);
         self.draw_cache.prepare_settings(&self.ctx, editor);
         self.draw_cache.prepare_viewports(&self.ctx, editor);

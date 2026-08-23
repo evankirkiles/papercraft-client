@@ -122,7 +122,7 @@ fn vs_outline(in: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(0.05, 0.05, 0.05, 0.9);
+    return vec4<f32>(1.0, 1.0, 1.0, 1.0);
 }
 
 @fragment
@@ -136,7 +136,7 @@ fn fs_margins(in: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_outline(in: VertexOutput) -> @location(0) vec4<f32> {
-    // Just a touch lighter than the page body, so the sheet edges read as a
+    // Just a touch darker than the page body, so the sheet edges read as a
     // seam rather than as a drawn border
-    return vec4<f32>(0.12, 0.12, 0.12, 1.0);
+    return vec4<f32>(0.85, 0.85, 0.85, 1.0);
 }

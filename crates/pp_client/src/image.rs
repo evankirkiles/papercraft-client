@@ -14,10 +14,7 @@ use pp_core::{
     print::{PrintLayout, CM_PER_INCH},
     CommandType, ImageAssetId, ImageBoxId,
 };
-use pp_editor::{
-    viewport::{Viewport, ViewportContent},
-    Editor,
-};
+use pp_editor::Editor;
 
 /// The resolution a dropped image is assumed to be authored at, which is what
 /// turns its pixel dimensions into a physical size on the page. Matches the
@@ -73,7 +70,8 @@ pub(crate) fn add_image_command(
     let image = state.image_for_asset(asset).ok_or(ImageDropError::Undecodable)?;
     let size = fit_to_page(&state.printing, image);
 
-    let (viewport, cutting) = cutting_viewport_at(editor, pos)?;
+    let (viewport, cutting) =
+        crate::text::cutting_viewport_at(editor, pos).ok_or(ImageDropError::NotOverPages)?;
     let center = cutting.world_pos(&viewport.bounds, pos * editor.layout.dpr);
 
     Ok(CommandType::AddImageBox(AddImageBoxCommand::new(
@@ -82,24 +80,6 @@ pub(crate) fn add_image_command(
         size,
         [center.x, center.y],
     )))
-}
-
-/// The cutting viewport under `pos` (in logical canvas pixels), if any.
-fn cutting_viewport_at(
-    editor: &Editor,
-    pos: cgmath::Point2<f32>,
-) -> Result<(&Viewport, &pp_editor::viewport::cutting::CuttingViewport), ImageDropError> {
-    let pos = pos * editor.layout.dpr;
-    editor
-        .layout
-        .viewports
-        .values()
-        .filter(|viewport| viewport.bounds.area.contains(&pos))
-        .find_map(|viewport| match &viewport.content {
-            ViewportContent::Cutting(cutting) => Some((viewport, cutting)),
-            ViewportContent::Folding(_) => None,
-        })
-        .ok_or(ImageDropError::NotOverPages)
 }
 
 /// How big an image should land, in centimeters.

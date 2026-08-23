@@ -16,6 +16,14 @@ export function EngineProvider({ children }: PropsWithChildren) {
         output.__wbindgen_start();
         output.install_logging();
         const app = new PaperClient();
+        // A handle for poking at the engine from the devtools console. Dev
+        // only: the engine is otherwise reachable exclusively through this
+        // context, which makes anything not rendered by React impossible to
+        // inspect or drive by hand.
+        if (import.meta.env.DEV) {
+          (globalThis as unknown as { paperclient?: PaperClient }).paperclient =
+            app;
+        }
         // Connect to multiplayer server (to move out of here, eventually)
         const URI = "ws://localhost:8080";
         const config = new SyncConnectionConfig(URI, "Bulbasaur");

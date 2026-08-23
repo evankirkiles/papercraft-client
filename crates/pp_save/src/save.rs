@@ -152,6 +152,8 @@ impl Saveable for pp_core::State {
                         print: Some(extra::page::save_print_layout(self)),
                         image_boxes: Some(extra::image_box::save_image_boxes(self, &image_ids))
                             .filter(|boxes| !boxes.is_empty()),
+                        text_boxes: Some(extra::text_box::save_text_boxes(self))
+                            .filter(|boxes| !boxes.is_empty()),
                     }),
                 })
                 .ok()

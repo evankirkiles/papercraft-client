@@ -6,6 +6,7 @@ pub(super) mod cut;
 pub(super) mod image_box;
 pub(super) mod page;
 pub(super) mod piece;
+pub(super) mod text_box;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct MeshExtras {
@@ -57,4 +58,8 @@ pub struct PapercraftExtra {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image_boxes: Option<Vec<image_box::ImageBoxExtra>>,
+    /// Text the user placed on the pages. Absent for the same reasons.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_boxes: Option<Vec<text_box::TextBoxExtra>>,
 }

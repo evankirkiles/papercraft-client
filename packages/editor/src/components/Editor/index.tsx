@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { useEditor } from "@/contexts/EditorContext";
 import { useEngine } from "@/contexts/EngineContext";
+import { useFontLoader } from "@/fonts/useFontLoader";
 
 import ImageDropTarget from "./ImageDropTarget";
 import Node from "./Node";
@@ -14,6 +15,7 @@ export default function Viewport() {
   const editor = useEditor();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { dropHandlers, isDragging, uploads } = useImageDrop(canvasRef);
+  useFontLoader();
   useEffect(() => {
     if (!canvasRef.current || !engine) return;
     engine.attach(canvasRef.current);

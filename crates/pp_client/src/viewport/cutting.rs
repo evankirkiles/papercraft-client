@@ -1,4 +1,8 @@
-use pp_core::{remove_image_boxes::RemoveImageBoxesCommand, CommandType};
+use pp_core::select::SelectionActionType;
+use pp_core::{
+    remove_image_boxes::RemoveImageBoxesCommand, remove_text_boxes::RemoveTextBoxesCommand,
+    CommandType,
+};
 use pp_editor::tool::Tool;
 use pp_editor::viewport::{cutting::CuttingViewport, ViewportBounds};
 
@@ -13,7 +17,7 @@ impl ViewportEventHandler for CuttingViewport {
     fn handle_event(
         &mut self,
         ctx: &crate::EventContext,
-        _editor_state: &mut pp_editor::state::EditorState,
+        editor_state: &mut pp_editor::state::EditorState,
         ev: &crate::UserEvent,
         bounds: &ViewportBounds,
     ) -> Option<Result<crate::event::EventHandleSuccess, crate::event::EventHandleError>> {
@@ -50,19 +54,57 @@ impl ViewportEventHandler for CuttingViewport {
                     let tool = self.create_tool_scale(&ctx.state.borrow(), bounds).ok()?;
                     return Some(Ok(EventHandleSuccess::set_tool(Some(Tool::Scale(tool)))));
                 }
-                // X: Delete the selected images. Nothing else on the pages can
-                // be deleted - a piece is geometry, and is removed by clearing
-                // its cuts - so this falls through when none is selected.
-                "KeyX" => {
-                    let command = RemoveImageBoxesCommand::from_select(&ctx.state.borrow());
-                    if command.image_boxes.is_empty() {
+                // T: Place a text box under the cursor and start typing in it.
+                //
+                // The box goes in empty, which is a real document state rather
+                // than a placeholder - it just has nothing to draw yet. The
+                // typing itself happens in an HTML overlay; see `crate::text`.
+                "KeyT" => {
+                    if ctx.modifiers.super_pressed() {
                         return None;
                     }
+                    let pos = ctx.last_mouse_pos? * ctx.surface_dpi;
+                    let center = self.world_pos(bounds, pos);
+                    let (id, command) = crate::text::add_text_command(center);
                     let mut state = ctx.state.borrow_mut();
                     return Some(
                         ctx.history
                             .borrow_mut()
-                            .execute(&mut state, CommandType::RemoveImageBoxes(command))
+                            .execute(&mut state, command)
+                            .map(|()| {
+                                // Select it as well, so committing the edit
+                                // leaves the box ready to move or restyle.
+                                state.select_all(SelectionActionType::Deselect);
+                                state.select_text_box(&id, SelectionActionType::Select);
+                                editor_state.editing_text = Some(id);
+                                EventHandleSuccess::stop_propagation().mark_dirty()
+                            })
+                            .map_err(|_| EventHandleError::default()),
+                    );
+                }
+                // X: Delete the selected images. Nothing else on the pages can
+                // be deleted - a piece is geometry, and is removed by clearing
+                // its cuts - so this falls through when none is selected.
+                "KeyX" => {
+                    let images = RemoveImageBoxesCommand::from_select(&ctx.state.borrow());
+                    let text = RemoveTextBoxesCommand::from_select(&ctx.state.borrow());
+                    if images.image_boxes.is_empty() && text.text_boxes.is_empty() {
+                        return None;
+                    }
+                    let mut state = ctx.state.borrow_mut();
+                    let mut history = ctx.history.borrow_mut();
+                    // Two commands rather than one, so a mixed selection is two
+                    // undo steps. Deleting both kinds at once is rare enough
+                    // not to be worth a third command type for.
+                    let mut result = Ok(());
+                    if !images.image_boxes.is_empty() {
+                        result = history.execute(&mut state, CommandType::RemoveImageBoxes(images));
+                    }
+                    if result.is_ok() && !text.text_boxes.is_empty() {
+                        result = history.execute(&mut state, CommandType::RemoveTextBoxes(text));
+                    }
+                    return Some(
+                        result
                             .map(|()| EventHandleSuccess::stop_propagation())
                             .map_err(|_| EventHandleError::default()),
                     );

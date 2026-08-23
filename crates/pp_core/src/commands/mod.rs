@@ -1,6 +1,9 @@
 use add_image_box::AddImageBoxCommand;
+use add_text_box::AddTextBoxCommand;
+use edit_text_box::EditTextBoxCommand;
 use make_cuts::MakeCutsCommand;
 use remove_image_boxes::RemoveImageBoxesCommand;
+use remove_text_boxes::RemoveTextBoxesCommand;
 use scale_mesh::ScaleMeshCommand;
 use select_elements::SelectCommand;
 use serde::{Deserialize, Serialize};
@@ -13,9 +16,12 @@ use update_flaps::UpdateFlapsCommand;
 use crate::{clear_cuts::ClearCutsCommand, id, id::EdgeId, mesh::cut::FlapPosition, MeshId, State};
 
 pub mod add_image_box;
+pub mod add_text_box;
 pub mod clear_cuts;
+pub mod edit_text_box;
 pub mod make_cuts;
 pub mod remove_image_boxes;
+pub mod remove_text_boxes;
 pub mod scale_mesh;
 pub mod select_elements;
 pub mod set_print_layout;
@@ -213,6 +219,9 @@ pub enum CommandType {
     SetPrintLayout(SetPrintLayoutCommand),
     AddImageBox(AddImageBoxCommand),
     RemoveImageBoxes(RemoveImageBoxesCommand),
+    AddTextBox(AddTextBoxCommand),
+    EditTextBox(EditTextBoxCommand),
+    RemoveTextBoxes(RemoveTextBoxesCommand),
 }
 
 impl Command for CommandType {
@@ -228,6 +237,9 @@ impl Command for CommandType {
             CommandType::SetPrintLayout(cmd) => cmd.execute(state),
             CommandType::AddImageBox(cmd) => cmd.execute(state),
             CommandType::RemoveImageBoxes(cmd) => cmd.execute(state),
+            CommandType::AddTextBox(cmd) => cmd.execute(state),
+            CommandType::EditTextBox(cmd) => cmd.execute(state),
+            CommandType::RemoveTextBoxes(cmd) => cmd.execute(state),
         }
     }
 
@@ -243,6 +255,9 @@ impl Command for CommandType {
             CommandType::SetPrintLayout(cmd) => cmd.rollback(state),
             CommandType::AddImageBox(cmd) => cmd.rollback(state),
             CommandType::RemoveImageBoxes(cmd) => cmd.rollback(state),
+            CommandType::AddTextBox(cmd) => cmd.rollback(state),
+            CommandType::EditTextBox(cmd) => cmd.rollback(state),
+            CommandType::RemoveTextBoxes(cmd) => cmd.rollback(state),
         }
     }
 }

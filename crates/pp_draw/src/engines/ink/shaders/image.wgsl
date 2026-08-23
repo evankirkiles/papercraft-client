@@ -34,18 +34,25 @@ struct Camera { view_proj: mat4x4<f32>, eye: vec4<f32> };
 @group(1) @binding(0) var<uniform> viewport: Viewport;
 @group(1) @binding(1) var<uniform> camera: Camera;
 
-struct ImageBox {
+// One textured rectangle placed on the pages: an image the user dropped, or a
+// run of text whose glyphs were rasterized into one. Both take this pipeline;
+// see `cache::placed_quad`.
+struct PlacedQuad {
   // Where the box sits on the pages.
   affine: mat4x4<f32>,
   // The box's local footprint, as (x, y, width, height).
   bounds: vec4<f32>,
+  // Tints the sampled texture. White for a picture, the style's colour for text.
+  color: vec4<f32>,
   // This box's id, low word then high, for the select buffer.
   select_id: vec2<u32>,
+  // Which sort of box this is, as a PIXEL_KIND_* discriminant.
+  kind: u32,
   flags: u32,
-  // Breaks ties between overlapping images; see `_apply_depth_offset`.
+  // Breaks ties between overlapping quads; see `_apply_depth_offset`.
   depth_slot: f32,
 };
-@group(2) @binding(0) var<uniform> image_box: ImageBox;
+@group(2) @binding(0) var<uniform> quad: PlacedQuad;
 @group(2) @binding(1) var t_image: texture_2d<f32>;
 @group(2) @binding(2) var s_image: sampler;
 
@@ -61,14 +68,12 @@ const DEPTH_SLOT_SPAN: f32 = 0.5;
 
 const FLAG_SELECTED: u32 = (u32(1) << 0);
 // Marks a select-buffer pixel as a layout image rather than a mesh element.
-// Mirrors `select::PIXEL_KIND_IMAGE_BOX`.
-const PIXEL_KIND_IMAGE_BOX: u32 = 0xFFFFFFFFu;
 // How far outside the image the selection border is drawn, in pixels.
 const SELECTED_BORDER_WIDTH: f32 = 2.0;
 
 fn _apply_depth_offset(clip: vec4<f32>) -> vec4<f32> {
     let ndc_z = clip.z / clip.w;
-    let units = depth_class + image_box.depth_slot * DEPTH_SLOT_SPAN;
+    let units = depth_class + quad.depth_slot * DEPTH_SLOT_SPAN;
     let offset = units * DEPTH_CLASS_STEP * max(1.0 - ndc_z, 0.0);
     return vec4<f32>(clip.xy, (ndc_z - offset) * clip.w, clip.w);
 }
@@ -86,9 +91,9 @@ struct VertexOutput {
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
-    let local = image_box.bounds.xy + in.corner * image_box.bounds.zw;
+    let local = quad.bounds.xy + in.corner * quad.bounds.zw;
     out.clip_position =
-        _apply_depth_offset(camera.view_proj * image_box.affine * vec4<f32>(local, 0.0, 1.0));
+        _apply_depth_offset(camera.view_proj * quad.affine * vec4<f32>(local, 0.0, 1.0));
     // The printable quadrant runs downward, so the box's local +y is the
     // picture's bottom: flip v to keep the image the right way up.
     out.uv = vec2<f32>(in.corner.x, 1.0 - in.corner.y);
@@ -101,7 +106,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Highlight a selected image, but only while the theme says highlighting is
     // on at all - print turns it off, and a selection marker must never end up
     // on paper.
-    if (theme.sizes.selection > 0.0 && bool(image_box.flags & FLAG_SELECTED)) {
+    if (theme.sizes.selection > 0.0 && bool(quad.flags & FLAG_SELECTED)) {
         // Distance to the nearest edge of the quad, in screen pixels. Derived
         // from the UVs rather than from the box's size so it survives rotation
         // and scaling without the CPU recomputing anything.
@@ -124,8 +129,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 // Select index rendering. The whole quad is one object, so every fragment
-// carries the same id.
+// carries the same id. The kind rides in the face slot, where no real face
+// index can collide with it; see `select::PIXEL_KIND_IMAGE_BOX`.
 @fragment
 fn fs_select(in: VertexOutput) -> @location(0) vec4<u32> {
-    return vec4<u32>(PIXEL_KIND_IMAGE_BOX, 0u, image_box.select_id.x, image_box.select_id.y);
+    return vec4<u32>(quad.kind, 0u, quad.select_id.x, quad.select_id.y);
 }

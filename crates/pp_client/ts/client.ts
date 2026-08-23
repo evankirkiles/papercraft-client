@@ -7,6 +7,21 @@ const DOCUMENT_EVENTS = [
   "keyup",
 ] as const satisfies (keyof HTMLElementEventMap)[];
 
+/**
+ * Whether a key event is aimed at somewhere the user is typing.
+ *
+ * Key listeners sit on the document, not the canvas, so without this every
+ * keystroke into a form field also reaches the engine: typing a name into the
+ * text overlay would fire the single-letter binds (grab, rotate, cut...) and
+ * `preventDefault` would swallow the character on the way out.
+ */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
 const CANVAS_EVENTS = [
   "wheel",
   "pointermove",
@@ -112,6 +127,7 @@ export class PaperClient
   }
 
   onkeydown(e: KeyboardEvent) {
+    if (isTyping(e.target)) return;
     if (this.dispatch_key_event(e.code, PressedState.Pressed)) {
       e.stopPropagation();
       e.preventDefault();
@@ -123,6 +139,7 @@ export class PaperClient
   }
 
   onkeyup(e: KeyboardEvent) {
+    if (isTyping(e.target)) return;
     if (this.dispatch_key_event(e.code, PressedState.Unpressed)) {
       e.stopPropagation();
       e.preventDefault();

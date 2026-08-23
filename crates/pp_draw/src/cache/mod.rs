@@ -2,26 +2,36 @@ use std::collections::BTreeMap;
 
 use crate::gpu;
 use bounds::BoundsGPU;
-use image_box::ImageBoxGPU;
+use glyph_atlas::GlyphAtlas;
 use material::{image::ImageGPU, sampler::SamplerGPU, texture::TextureGPU, MaterialGPU};
-use pp_core::{ImageBoxId, ImageId, MaterialId, MeshId, SamplerId, TextureId};
+use placed_quad::{PlacedQuadGPU, QuadPlacement};
+use pp_core::{ImageBoxId, ImageId, MaterialId, MeshId, SamplerId, TextBoxId, TextureId};
 use pp_editor::{tool::Tool, ViewportId};
 use print::PrintLayoutGPU;
 use settings::SettingsGPU;
 use slotmap::SecondaryMap;
+use text_box::{GlyphInstance, TextBoxGPU};
 use tool::{ActiveToolGPU, ToolGPU};
 use viewport::{BindableViewport, ViewportGPU};
 
 pub(crate) use mesh::MeshGPU;
 
 pub mod bounds;
-pub mod image_box;
+pub mod glyph_atlas;
 pub mod material;
 pub mod mesh;
+pub mod placed_quad;
 pub mod print;
 pub mod settings;
+pub mod text_box;
 pub mod tool;
 pub mod viewport;
+
+/// How many times [`DrawCache::prepare_text_boxes`] will refill the glyph atlas
+/// after it grew out from under it. Each round doubles a texture that cannot
+/// double past the device maximum, so this is a guard against a logic error
+/// rather than a real limit.
+const MAX_ATLAS_REPACKS: usize = 8;
 
 /// Represents the current state of all allocated GPU resources.
 ///
@@ -46,11 +56,17 @@ pub(crate) struct DrawCache {
     /// Images placed on the pages, in id order - which is also the order they
     /// are drawn and depth-slotted in, so overlapping images stack the same way
     /// on every client.
-    pub image_boxes: BTreeMap<ImageBoxId, ImageBoxGPU>,
-    /// The one sampler every image box shares. Clamped and filtered, unlike the
-    /// document's own samplers, which come from the model's textures and are
-    /// usually repeating and unfiltered.
-    image_box_sampler: wgpu::Sampler,
+    pub image_boxes: BTreeMap<ImageBoxId, PlacedQuadGPU>,
+    /// Text placed on the pages, in id order for the same reason. Depth-slotted
+    /// *after* the images, so a label sits on top of a picture rather than
+    /// disappearing under it.
+    pub text_boxes: BTreeMap<TextBoxId, TextBoxGPU>,
+    /// Every glyph currently on the pages, in one texture shared by all text.
+    pub glyph_atlas: GlyphAtlas,
+    /// The one sampler every placed quad shares. Clamped and filtered, unlike
+    /// the document's own samplers, which come from the model's textures and
+    /// are usually repeating and unfiltered.
+    placed_quad_sampler: wgpu::Sampler,
 
     // Editor-specific GPU resources
     pub viewports: SecondaryMap<ViewportId, ViewportGPU>,
@@ -70,8 +86,10 @@ impl DrawCache {
             viewports: SecondaryMap::new(),
             printing: PrintLayoutGPU::new(ctx),
             image_boxes: BTreeMap::new(),
-            image_box_sampler: ctx.device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("image_box"),
+            text_boxes: BTreeMap::new(),
+            glyph_atlas: GlyphAtlas::new(ctx),
+            placed_quad_sampler: ctx.device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("placed_quad"),
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
                 address_mode_w: wgpu::AddressMode::ClampToEdge,
@@ -135,11 +153,13 @@ impl DrawCache {
         // Drop the entries for boxes that have been deleted or undone away
         self.image_boxes.retain(|id, _| state.image_boxes.contains_key(id));
 
-        let count = state.image_boxes.len() as f32;
+        // Images and text share one depth range, numbered images first, so text
+        // always lands on top of a picture it overlaps.
+        let count = (state.image_boxes.len() + state.text_boxes.len()) as f32;
         let selection = &state.selection.image_boxes;
         let images = &self.images;
         let image_assets = &state.image_assets;
-        let sampler = &self.image_box_sampler;
+        let sampler = &self.placed_quad_sampler;
         state.image_boxes.iter_mut().zip(0..).for_each(|((id, image_box), i)| {
             let Some(image_id) = image_assets.get(&image_box.image) else { return };
             let Some(image) = images.get(*image_id) else { return };
@@ -150,10 +170,141 @@ impl DrawCache {
                 _ => self
                     .image_boxes
                     .entry(*id)
-                    .insert_entry(ImageBoxGPU::new(ctx, *image_id, image, sampler))
+                    .insert_entry(PlacedQuadGPU::new(ctx, *image_id, image, sampler))
                     .into_mut(),
             };
-            entry.sync(ctx, *id, image_box, selection.contains(id), i as f32 / count.max(1.0));
+            let placement = QuadPlacement {
+                select_id: id.0,
+                kind: crate::select::PIXEL_KIND_IMAGE_BOX,
+                bounds: image_box.bounds,
+                transform: image_box.transform,
+                // A picture carries its own colour; white multiplies to a no-op.
+                color: [1.0, 1.0, 1.0],
+            };
+            entry.sync(
+                ctx,
+                &placement,
+                &mut image_box.is_dirty,
+                selection.contains(id),
+                i as f32 / count.max(1.0),
+            );
+        });
+    }
+
+    /// Ensures every text box has its glyphs in the atlas and its GPU resources.
+    ///
+    /// Runs after [`Self::prepare_image_boxes`] and continues its depth-slot
+    /// numbering, so a label lands on top of a picture it overlaps.
+    ///
+    /// Two passes, because filling the atlas can invalidate it: a glyph that
+    /// doesn't fit makes the atlas grow, which throws away every placement in
+    /// it. So the first pass only *ensures* glyphs are present, and the second
+    /// reads their placements back out once no more growth can happen. The
+    /// alternative - building instances as we go - would silently emit stale
+    /// UVs for every box handled before the box that triggered the growth.
+    pub(crate) fn prepare_text_boxes(
+        &mut self,
+        ctx: &gpu::Context,
+        state: &mut pp_core::State,
+        text: &mut pp_text::TextSystem,
+    ) {
+        self.text_boxes.retain(|id, _| {
+            state.text_boxes.get(id).is_some_and(|text_box| text_box.is_drawable())
+        });
+
+        // Pass one: every glyph on the pages into the atlas. Repeats if the
+        // atlas grew, since growing cleared everything placed so far. Bounded
+        // because each round either finishes or doubles a texture that cannot
+        // double past the device maximum.
+        let atlas = &mut self.glyph_atlas;
+        let (buffers, font_system, swash_cache) = text.parts();
+        for _ in 0..MAX_ATLAS_REPACKS {
+            let mut repacked = false;
+            for (id, text_box) in state.text_boxes.iter() {
+                if !text_box.is_drawable() {
+                    continue;
+                }
+                let Some(buffer) = buffers.get(id) else { continue };
+                for run in buffer.layout_runs() {
+                    for glyph in run.glyphs {
+                        let physical = glyph.physical((0.0, 0.0), 1.0);
+                        match atlas.ensure(ctx, font_system, swash_cache, physical.cache_key) {
+                            glyph_atlas::Placed::Ready => {}
+                            glyph_atlas::Placed::Repacked => repacked = true,
+                            glyph_atlas::Placed::Dropped => {
+                                log::warn!(
+                                    "no room in the glyph atlas for {:?}",
+                                    physical.cache_key.glyph_id
+                                );
+                            }
+                        }
+                    }
+                }
+                if repacked {
+                    break;
+                }
+            }
+            if !repacked {
+                break;
+            }
+        }
+
+        // Pass two: the instance data, now that every placement is settled.
+        let offset = state.image_boxes.len();
+        let count = (offset + state.text_boxes.len()) as f32;
+        let selection = &state.selection.text_boxes;
+        let sampler = &self.placed_quad_sampler;
+        let mut glyphs: Vec<GlyphInstance> = Vec::new();
+        state.text_boxes.iter_mut().zip(offset..).for_each(|((id, text_box), i)| {
+            if !text_box.is_drawable() {
+                // Nothing will be drawn for this box, so nothing about it is
+                // stale - and leaving the flag set would re-invalidate the
+                // select buffer on every frame.
+                text_box.is_dirty = false;
+                return;
+            }
+            let Some(buffer) = text.buffer(*id) else { return };
+
+            glyphs.clear();
+            for run in buffer.layout_runs() {
+                for glyph in run.glyphs {
+                    let physical = glyph.physical((0.0, 0.0), 1.0);
+                    let Some(placed) = atlas.get(&physical.cache_key) else { continue };
+                    // swash places a glyph relative to its origin on the
+                    // baseline, with `top` measured upward; the box's local
+                    // space runs downward from its top-left, which is what
+                    // `line_y` is measured in. Hence the subtraction.
+                    glyphs.push(GlyphInstance {
+                        offset_px: [
+                            physical.x as f32 + placed.left,
+                            run.line_y + physical.y as f32 - placed.top,
+                        ],
+                        size_px: placed.size_px,
+                        uv_min: placed.uv_min,
+                        uv_max: placed.uv_max,
+                    });
+                }
+            }
+
+            let entry =
+                self.text_boxes.entry(*id).or_insert_with(|| TextBoxGPU::new(ctx, atlas, sampler));
+            let placement = QuadPlacement {
+                select_id: id.0,
+                kind: crate::select::PIXEL_KIND_TEXT_BOX,
+                bounds: text_box.bounds,
+                transform: text_box.transform,
+                color: text_box.style.color,
+            };
+            entry.sync(
+                ctx,
+                atlas,
+                sampler,
+                &placement,
+                &glyphs,
+                &mut text_box.is_dirty,
+                selection.contains(id),
+                i as f32 / count.max(1.0),
+            );
         });
     }
 

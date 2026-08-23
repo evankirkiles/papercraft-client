@@ -11,7 +11,7 @@ pub struct SharedPipelineLayouts {
     pub grid_and_bounds: wgpu::PipelineLayout,
     /// Used by layout images, whose bind group carries both their placement and
     /// the texture they sample - they aren't part of any mesh or material.
-    pub image_box: wgpu::PipelineLayout,
+    pub placed_quad: wgpu::PipelineLayout,
 }
 
 impl SharedPipelineLayouts {
@@ -45,12 +45,12 @@ impl SharedPipelineLayouts {
                 ],
                 push_constant_ranges: &[],
             }),
-            image_box: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("image_box"),
+            placed_quad: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("placed_quad"),
                 bind_group_layouts: &[
                     &bind_group_layouts.settings,
                     &bind_group_layouts.viewport,
-                    &bind_group_layouts.image_box,
+                    &bind_group_layouts.placed_quad,
                 ],
                 push_constant_ranges: &[],
             }),
