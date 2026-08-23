@@ -104,13 +104,17 @@ impl ThemeSizesUniform {
 }
 
 const U8_MAX: f32 = u8::MAX as f32;
+
+/// A theme color is authored as a hex triple, the same notation the surrounding
+/// HTML uses, so it is sRGB-encoded. The shaders write linear light into an
+/// sRGB attachment, so decode it here - see [`crate::gpu::srgb_to_linear`].
 fn hex_color_to_f32(color: &HexColor) -> [f32; 4] {
-    [
+    let [r, g, b] = crate::gpu::srgb_to_linear_rgb([
         color.r as f32 / U8_MAX,
         color.g as f32 / U8_MAX,
         color.b as f32 / U8_MAX,
-        color.a as f32 / U8_MAX,
-    ]
+    ]);
+    [r, g, b, color.a as f32 / U8_MAX]
 }
 
 /// Automatically generates the implementation of the `ThemeColors` struct

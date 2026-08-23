@@ -19,7 +19,8 @@ pub struct TextStyle {
     pub font_family: String,
     /// The em size in points, the unit Pepakura and every font UI uses.
     pub size_pt: f32,
-    /// Linear RGB, matching the rest of the document's colors.
+    /// sRGB, the space a color picker hands back, and what the renderer decodes
+    /// on its way to the GPU.
     pub color: [f32; 3],
     /// Extra leading between lines, in centimeters, on top of the font's own
     /// line height.

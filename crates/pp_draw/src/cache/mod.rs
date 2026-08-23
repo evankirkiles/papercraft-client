@@ -293,7 +293,7 @@ impl DrawCache {
                 kind: crate::select::PIXEL_KIND_TEXT_BOX,
                 bounds: text_box.bounds,
                 transform: text_box.transform,
-                color: text_box.style.color,
+                color: gpu::srgb_to_linear_rgb(text_box.style.color),
             };
             entry.sync(
                 ctx,

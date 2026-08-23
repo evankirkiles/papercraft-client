@@ -20,7 +20,10 @@ impl ImageGPU {
                 format: match img.format {
                     Format::R8 => wgpu::TextureFormat::R8Unorm,
                     Format::R8G8 => wgpu::TextureFormat::Rg8Unorm,
-                    Format::R8G8B8A8 => wgpu::TextureFormat::Rgba8Unorm,
+                    // sRGB, so the hardware decodes on sample: an image file's
+                    // bytes are sRGB-encoded, and the shaders that sample this
+                    // work in linear light. See [`crate::gpu::srgb_to_linear`].
+                    Format::R8G8B8A8 => wgpu::TextureFormat::Rgba8UnormSrgb,
                     Format::R16 => wgpu::TextureFormat::R16Unorm,
                     Format::R16G16 => wgpu::TextureFormat::Rg16Unorm,
                     Format::R16G16B16A16 => wgpu::TextureFormat::Rgba16Unorm,
