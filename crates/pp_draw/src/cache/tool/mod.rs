@@ -35,7 +35,11 @@ impl ToolGPU {
     /// Creates a new GPU tool context
     pub fn new(ctx: &gpu::Context, tool: &Tool) -> Self {
         match tool {
-            Tool::SelectBox(tool) => Self::SelectBox(SelectBoxToolGPU::new(ctx, tool)),
+            // Drawing out a text box shows the same dashed rectangle a box
+            // select does, which is also the right affordance for it, so it
+            // borrows those resources the way `Scale` borrows rotate's. The
+            // uniform is just the two corners, which is all either tool has.
+            Tool::SelectBox(_) | Tool::PlaceText(_) => Self::SelectBox(SelectBoxToolGPU::new(ctx)),
             Tool::SelectPaint(tool) => Self::SelectPaint(SelectPaintToolGPU::new(ctx, tool)),
             Tool::Rotate(_) => Self::Rotate(RotateToolGPU::new(ctx)),
             Tool::Scale(_) => Self::Scale(RotateToolGPU::new(ctx)),

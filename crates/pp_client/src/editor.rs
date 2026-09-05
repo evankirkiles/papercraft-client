@@ -160,6 +160,30 @@ impl EditorEventHandler for Editor {
                 }
                 _ => {}
             },
+            // ESC: Drop the whole selection, which is what ALT+A does and the
+            // one thing Escape has always meant here - back out of whatever is
+            // in progress. It reaches the editor only once nothing nearer has
+            // claimed it: an active tool cancels itself, an armed text tool
+            // stands down (see `viewport::cutting`), and a text box being typed
+            // into never forwards keys to the engine at all. So by the time it
+            // gets here there is nothing left to back out of but the selection.
+            event::UserEvent::KeyboardInput(event::KeyboardInputEvent::Down(
+                keyboard::Key::Named(keyboard::NamedKey::Escape),
+            )) => {
+                // Nothing selected is not a change, and an undo entry that
+                // restores an empty selection would only be a step the user has
+                // to press CMD+Z through twice.
+                if ctx.state.borrow().selection.is_empty() {
+                    return None;
+                }
+                ctx.history.borrow_mut().add(pp_core::CommandType::Select(
+                    SelectCommand::select_all(
+                        &mut ctx.state.borrow_mut(),
+                        SelectionActionType::Deselect,
+                    ),
+                ));
+                return Some(Ok(event::EventHandleSuccess::stop_propagation()));
+            }
             // Left clicks "submit" selection queries through the GPU. Every
             // frame, the GPU is polled for the completion of such queries in
             // `draw` - when a query is ready, its action is parsed, all the
@@ -168,6 +192,12 @@ impl EditorEventHandler for Editor {
             event::UserEvent::MouseInput(event::MouseInputEvent::Down(
                 event::MouseButton::Left,
             )) => {
+                // Reaching the editor with the text tool still armed means the
+                // press wasn't over the pages - the cutting viewport takes it
+                // otherwise - so there is nowhere to put a box. Stand the tool
+                // down rather than leaving the cursor armed with nothing to
+                // show for it, and let the click select as usual.
+                self.state.placing_text = false;
                 if self.state.select_tool != SelectTool::Box {
                     return None;
                 }

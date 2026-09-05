@@ -80,7 +80,7 @@ impl BoundsGPU {
 
     /// Recomputes the document's world bounds and re-uploads the uniform only
     /// if they've changed since the last frame. Returns the current bounds so
-    /// callers (e.g. the bbox wireframe) can rebuild CPU-side geometry.
+    /// callers (e.g. the camera) can use them CPU-side.
     pub fn prepare(&mut self, ctx: &gpu::Context, state: &pp_core::State) -> Aabb3 {
         let aabb = state.world_bounds();
         if self.last != Some(aabb) {

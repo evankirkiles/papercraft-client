@@ -27,6 +27,7 @@ const CANVAS_EVENTS = [
   "pointermove",
   "mousedown",
   "mouseup",
+  "dblclick",
 ] as const satisfies (keyof HTMLElementEventMap)[];
 
 export class PaperClient
@@ -156,6 +157,22 @@ export class PaperClient
 
   onmouseup(e: MouseEvent) {
     this.handle_mouse_button(e.button, PressedState.Unpressed);
+  }
+
+  /**
+   * Double-clicking a text box opens it for typing.
+   *
+   * The gesture's clicks have already been through the ordinary press / release
+   * path, so the box under the pointer is the selected one by the time this
+   * runs and the engine needs no second hit test. Double-clicking anything else
+   * is not a text edit and leaves the selection alone.
+   *
+   * The caret itself lands in the side panel's `<textarea>`, which follows the
+   * engine's "box being edited" and focuses itself - the canvas has no caret of
+   * its own; see `crates/pp_client/src/text.rs`.
+   */
+  ondblclick() {
+    this.begin_text_edit_at_selection();
   }
 
   private dispatch_key_event(key: string, pressed: PressedState) {

@@ -10,8 +10,8 @@ use pp_core::{
     material::{image::Format, texture::Texture, Image, Material, Sampler},
     measures::Dimensions,
     mesh::{cut::CutUpdate, face::FaceDescriptor, Mesh},
-    print::{ImageBox, PageSize},
-    ImageAssetId, ImageBoxId, MaterialId, State,
+    print::{ImageBox, PageSize, TextBox, TextStyle},
+    ImageAssetId, ImageBoxId, MaterialId, State, TextBoxId,
 };
 use std::collections::BTreeMap;
 
@@ -36,6 +36,12 @@ pub struct ImportReport {
     /// which this editor has no layer for and so draws over them.
     pub images_placed: usize,
     pub images_under: usize,
+    /// Captions Pepakura had pinned to the pages, brought across as text boxes.
+    pub texts_placed: usize,
+    /// Families the file asked for that this app has no face for, each named
+    /// once. Their boxes are drawn in the default family instead, which is a
+    /// visible change to the sheet and so worth telling the caller about.
+    pub substituted_fonts: Vec<String>,
 }
 
 pub fn import(doc: &Document, opts: &ImportOptions) -> Result<(State, ImportReport), PdoError> {
@@ -142,6 +148,7 @@ pub fn import(doc: &Document, opts: &ImportOptions) -> Result<(State, ImportRepo
         apply_page(&mut state, page);
         if let Some(unfold) = doc.unfold.as_ref() {
             place_images(&mut state, &unfold.images, page, &mut report);
+            place_texts(&mut state, &unfold.texts, page, &mut report);
         }
     }
     state.fit_pages_to_pieces();
@@ -246,8 +253,7 @@ fn place_images(
 
         // Which sheet it belongs to, resolved from its top-left corner the same
         // way a part's is.
-        let cell = ((left / clipped_w).floor(), (top / clipped_h).floor());
-        let corner = place_on_page(left, top, cell, page);
+        let corner = place_on_page(left, top, cell_of(left, top, page), page);
         let size = Dimensions {
             width: (width / MM_PER_UNIT) as f32,
             height: (height / MM_PER_UNIT) as f32,
@@ -264,6 +270,89 @@ fn place_images(
         report.images_placed += 1;
         report.images_under += usize::from(!placed.over);
     }
+}
+
+/// Brings Pepakura's page captions across as text boxes.
+///
+/// Placement is [`place_images`]'s, since the two records carry the same box on
+/// the same page plane; what differs is that a text box is anchored at its
+/// top-left corner rather than centred, which is also the corner the `.pdo`
+/// records - so the box goes straight through [`place_on_page`] with no
+/// half-size to reconcile.
+///
+/// The lines are stored already broken, so they come across as typed newlines
+/// in an auto-sized box: reproducing the layout the file shows, without asking
+/// our shaper to re-wrap Pepakura's paragraph to a width our metrics would
+/// break differently. `bounds` is seeded from the recorded box so a consumer
+/// with no [`pp_text::TextSystem`] - this importer, the `.glb` writer, the
+/// server - has a footprint to fit pages against; the first layout on a client
+/// replaces it with the measured one.
+fn place_texts(
+    state: &mut State,
+    texts: &[super::format::PlacedText],
+    page: super::format::PageSetup,
+    report: &mut ImportReport,
+) {
+    let (clipped_w, clipped_h) = page.clipped();
+    if clipped_w <= 0.0 || clipped_h <= 0.0 {
+        return;
+    }
+    for (i, placed) in texts.iter().enumerate() {
+        let content = placed.lines.join("\n");
+        // A box with nothing in it has nothing to draw and cannot be clicked to
+        // find out why, so it is dropped rather than imported as a blank.
+        if content.trim().is_empty() {
+            continue;
+        }
+        let [left, top, width, height] = placed.bbox;
+
+        let family = pp_core::print::resolve_font_family(&placed.font);
+        if !placed.font.is_empty()
+            && !placed.font.eq_ignore_ascii_case(family)
+            && !report.substituted_fonts.iter().any(|f| f == &placed.font)
+        {
+            report.substituted_fonts.push(placed.font.clone());
+        }
+
+        let style = TextStyle {
+            font_family: family.to_string(),
+            // A file written with a nonsense size would otherwise import as an
+            // invisible box; fall back to the size a new box is drawn at.
+            size_pt: if placed.size_pt > 0 {
+                placed.size_pt as f32
+            } else {
+                pp_core::print::DEFAULT_SIZE_PT
+            },
+            color: placed.color.map(|c| c as f32 / 255.0),
+            line_spacing_cm: (placed.line_spacing_mm / MM_PER_UNIT) as f32,
+            ..TextStyle::default()
+        };
+
+        let mut text_box =
+            TextBox::styled(place_on_page(left, top, cell_of(left, top, page), page), style);
+        text_box.content = content;
+        text_box.bounds = pp_core::print::anchored(Dimensions {
+            width: (width / MM_PER_UNIT) as f32,
+            height: (height / MM_PER_UNIT) as f32,
+        });
+
+        // Derived from the text and its slot rather than drawn at random, so an
+        // import is reproducible, and never zero so the select buffer can still
+        // read a zero id as "nothing was drawn here" - both exactly as an image
+        // box's id is. `ImageAssetId` only supplies the stable hash here; the
+        // text has no asset of its own.
+        let id = TextBoxId(
+            ImageAssetId::of(text_box.content.as_bytes()).chain(&(i as u64).to_le_bytes()).0 | 1,
+        );
+        state.text_boxes.insert(id, text_box);
+        report.texts_placed += 1;
+    }
+}
+
+/// Which sheet of Pepakura's page plane a box's top-left corner falls on.
+fn cell_of(left: f64, top: f64, page: super::format::PageSetup) -> (f64, f64) {
+    let (clipped_w, clipped_h) = page.clipped();
+    ((left / clipped_w).floor(), (top / clipped_h).floor())
 }
 
 fn apply_page(state: &mut State, page: super::format::PageSetup) {
@@ -460,7 +549,7 @@ mod tests {
     use super::*;
 
     // Aliased: `Texture` is already the pp_core one in this module's scope.
-    use crate::pdo::format::{PageSetup, PlacedImage, Texture as PdoTexture};
+    use crate::pdo::format::{PageSetup, PlacedImage, PlacedText, Texture as PdoTexture};
 
     fn page() -> PageSetup {
         PageSetup { width: 210.0, height: 297.0, margin_side: 10.0, margin_top: 10.0 }
@@ -521,6 +610,77 @@ mod tests {
         place_images(&mut state, &[placed([0.0, 0.0, 0.0, 20.0], true)], page(), &mut report);
         assert!(state.image_boxes.is_empty());
         assert_eq!(report.images_placed, 0);
+    }
+
+    fn caption(font: &str, lines: &[&str]) -> PlacedText {
+        PlacedText {
+            // 50 x 20 mm, its top-left 20mm right and 30mm down the printable area
+            bbox: [20.0, 30.0, 50.0, 20.0],
+            line_spacing_mm: 2.5,
+            color: [255, 128, 0],
+            size_pt: 18,
+            font: font.to_string(),
+            lines: lines.iter().map(|l| l.to_string()).collect(),
+        }
+    }
+
+    fn placed_text(text: PlacedText) -> (State, ImportReport) {
+        let mut state = State::default();
+        let mut report = ImportReport::default();
+        place_texts(&mut state, &[text], page(), &mut report);
+        (state, report)
+    }
+
+    /// A caption has to land where Pepakura printed it, in the style it was
+    /// printed in - and its lines have to stay the lines the author typed.
+    #[test]
+    fn a_placed_text_lands_on_its_sheet() {
+        let (state, report) = placed_text(caption("Lora", &["Fold along", "the dotted line"]));
+
+        assert_eq!(report.texts_placed, 1);
+        assert!(report.substituted_fonts.is_empty(), "we ship Lora");
+        let text_box = state.text_boxes.values().next().expect("a box was placed");
+        assert_eq!(text_box.content, "Fold along\nthe dotted line");
+        assert_eq!(text_box.style.font_family, "Lora");
+        assert_eq!(text_box.style.size_pt, 18.0);
+        assert_eq!(text_box.style.color, [1.0, 128.0 / 255.0, 0.0]);
+        assert!((text_box.style.line_spacing_cm - 0.25).abs() < 1e-6, "2.5mm of leading");
+        // Stored lines, so nothing is re-wrapped to a width our metrics would
+        // break somewhere else.
+        assert_eq!(text_box.style.wrap_width_cm, None);
+
+        // The transform names the box's top-left corner: a margin in from where
+        // the page plane puts it, with world Y running negative downward.
+        let corner = text_box.transform.transform_point(Point3::new(0.0, 0.0, 0.0));
+        assert!((corner.x - 3.0).abs() < 1e-5, "got {corner:?}");
+        assert!((corner.y + 4.0).abs() < 1e-5, "got {corner:?}");
+        // ...and the recorded box seeds the footprint, so a consumer with no
+        // shaper still has something to fit pages against.
+        assert!((text_box.bounds.width - 5.0).abs() < 1e-5);
+        assert!((text_box.bounds.height - 2.0).abs() < 1e-5);
+        assert_eq!(text_box.bounds.x, 0.0, "anchored at its top-left");
+        assert!(text_box.needs_layout, "the client measures it for itself");
+    }
+
+    /// A `.pdo` names whatever font its author had installed. We cannot fetch a
+    /// Windows face, so the box is stored in the family it will actually be
+    /// drawn in, and the substitution is reported.
+    #[test]
+    fn an_unavailable_font_falls_back_to_the_default() {
+        let (state, report) = placed_text(caption("Berlin Sans FB", &["Tab A"]));
+
+        let text_box = state.text_boxes.values().next().expect("a box was placed");
+        assert_eq!(text_box.style.font_family, pp_core::print::DEFAULT_FONT_FAMILY);
+        assert_eq!(report.substituted_fonts, ["Berlin Sans FB"]);
+    }
+
+    /// An empty caption would import as a box with nothing to draw and nothing
+    /// to click, which is worse than not importing it at all.
+    #[test]
+    fn a_text_with_no_words_is_skipped() {
+        let (state, report) = placed_text(caption("Inter", &["", "   "]));
+        assert!(state.text_boxes.is_empty());
+        assert_eq!(report.texts_placed, 0);
     }
 
     const LETTER: super::super::format::PageSetup = super::super::format::PageSetup {

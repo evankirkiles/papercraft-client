@@ -442,44 +442,16 @@ impl App {
             .expect("set_print_layout command should never fail");
     }
 
-    /// Places an empty text box at `x`, `y` (logical canvas pixels) and starts
-    /// editing it, returning its id as a decimal string.
+    /// Arms the text tool, so the next click or drag on the pages places a box.
     ///
-    /// The `T` keybind does this too; this is the same thing for a toolbar
-    /// button, which has a cursor position but no key event.
-    pub fn insert_text_box(&mut self, x: f32, y: f32) -> Result<String, JsError> {
-        let (id, command) = text::add_text_command_at(&self.editor, cgmath::Point2::new(x, y))?;
-        self.history
-            .borrow_mut()
-            .execute(&mut self.state.borrow_mut(), command)
-            .map_err(|e| JsError::new(&format!("{e:?}")))?;
-        {
-            let mut state = self.state.borrow_mut();
-            state.select_all(pp_core::select::SelectionActionType::Deselect);
-            state.select_text_box(&id, pp_core::select::SelectionActionType::Select);
-        }
-        self.begin_edit(id);
-        Ok(id.0.to_string())
-    }
-
-    /// Places an empty text box in the middle of the 2D view and starts editing
-    /// it, returning its id as a decimal string.
-    ///
-    /// The toolbar's way in. `T` needs the cursor to be over the pages to know
-    /// where to put the box; a button has no cursor, so it aims at the middle.
-    pub fn insert_text_box_centered(&mut self) -> Result<String, JsError> {
-        let (id, command) = text::add_text_command_centered(&self.editor)?;
-        self.history
-            .borrow_mut()
-            .execute(&mut self.state.borrow_mut(), command)
-            .map_err(|e| JsError::new(&format!("{e:?}")))?;
-        {
-            let mut state = self.state.borrow_mut();
-            state.select_all(pp_core::select::SelectionActionType::Deselect);
-            state.select_text_box(&id, pp_core::select::SelectionActionType::Select);
-        }
-        self.begin_edit(id);
-        Ok(id.0.to_string())
+    /// The toolbar's way in, and exactly what the `T` keybind does. Neither
+    /// places anything by itself: a drag says how wide the text should be and a
+    /// click asks for a box that sizes itself to its content, and which of those
+    /// happened isn't known until the button comes back up. See
+    /// [`crate::tool::place_text`].
+    pub fn arm_text_tool(&mut self) {
+        self.editor.state.placing_text = true;
+        self.editor.is_dirty = true;
     }
 
     /// Marks `id` as being edited and snapshots it for the eventual undo.
@@ -565,6 +537,29 @@ impl App {
         Ok(())
     }
 
+    /// Opens the double-clicked text box for typing, reporting whether one was.
+    ///
+    /// The gesture's first click has already run through the ordinary selection
+    /// path, so "the box that was double-clicked" is simply the box that is now
+    /// selected - no second hit test, and no way for the two to disagree about
+    /// which box the pointer was over. A double click on anything else leaves a
+    /// selection that is empty or is not a lone text box, and does nothing.
+    ///
+    /// Marking the box as being edited is all that happens here: the caret
+    /// belongs to the panel's `<textarea>`, which follows
+    /// [`Self::get_editing_text_box`] and focuses itself.
+    pub fn begin_text_edit_at_selection(&mut self) -> bool {
+        let id = {
+            let state = self.state.borrow();
+            match state.get_selected_text_boxes()[..] {
+                [id] => id,
+                _ => return false,
+            }
+        };
+        self.begin_edit(id);
+        true
+    }
+
     /// Ends the edit in flight, recording everything it changed as one undo
     /// entry.
     ///
@@ -627,6 +622,7 @@ impl App {
             id: id.0.to_string(),
             content: text_box.content.clone(),
             style: text_box.style.clone(),
+            width_cm: text_box.bounds.width,
         })
     }
 

@@ -180,6 +180,7 @@ impl DrawCache {
                 transform: image_box.transform,
                 // A picture carries its own colour; white multiplies to a no-op.
                 color: [1.0, 1.0, 1.0],
+                placeholder: false,
             };
             entry.sync(
                 ctx,
@@ -294,6 +295,7 @@ impl DrawCache {
                 bounds: text_box.bounds,
                 transform: text_box.transform,
                 color: gpu::srgb_to_linear_rgb(text_box.style.color),
+                placeholder: text_box.is_placeholder(),
             };
             entry.sync(
                 ctx,
@@ -342,7 +344,11 @@ impl DrawCache {
                 match (tool, &mut tool_gpu.tool) {
                     // Map corresponding CPU-side tools to GPU-side tool resources
                     (Tool::SelectBox(tool), ToolGPU::SelectBox(tool_gpu)) => {
-                        tool_gpu.sync(ctx, tool)
+                        tool_gpu.sync(ctx, &mut tool.is_dirty, tool.start_pos, tool.end_pos)
+                    }
+                    // Placing text draws the same rectangle; see `ToolGPU`.
+                    (Tool::PlaceText(tool), ToolGPU::SelectBox(tool_gpu)) => {
+                        tool_gpu.sync(ctx, &mut tool.is_dirty, tool.start_pos, tool.end_pos)
                     }
                     (Tool::SelectPaint(tool), ToolGPU::SelectPaint(tool_gpu)) => {
                         tool_gpu.sync(ctx, tool)

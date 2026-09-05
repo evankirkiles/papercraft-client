@@ -26,9 +26,16 @@ pub struct AddTextBoxCommand {
 }
 
 impl AddTextBoxCommand {
-    /// The command for placing an empty, default-styled box centered at `center`.
-    pub fn new(id: TextBoxId, center: [f32; 2]) -> Self {
-        let text_box = TextBox::new(center);
+    /// The command for placing an empty, default-styled box whose top-left
+    /// corner is `anchor` - the auto-sized box a click leaves behind.
+    pub fn new(id: TextBoxId, anchor: [f32; 2]) -> Self {
+        Self::styled(id, anchor, TextStyle::default())
+    }
+
+    /// The same, in a given style - which is how a box drawn to a width arrives,
+    /// carrying its [`TextStyle::wrap_width_cm`].
+    pub fn styled(id: TextBoxId, anchor: [f32; 2], style: TextStyle) -> Self {
+        let text_box = TextBox::styled(anchor, style);
         Self {
             id,
             bounds: text_box.bounds,
@@ -80,6 +87,8 @@ pub(crate) mod tests {
         let text_box = &state.text_boxes[&command.id];
         assert_eq!(text_box.content, "");
         assert!(!text_box.is_drawable(), "an empty box has nothing to draw");
+        // A box with nothing in it has no size, so its anchor is also its
+        // center; the two part company as soon as something is typed.
         let center = text_box.center();
         assert!((center.x - 3.0).abs() < 1e-5 && (center.y + 4.0).abs() < 1e-5);
 

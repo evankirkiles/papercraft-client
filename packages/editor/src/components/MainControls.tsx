@@ -29,6 +29,8 @@ export default function MainControls() {
     );
   };
 
+  const placingText = editor?.state.placing_text ?? false;
+
   // The editor snapshot is serde-serialized, so enums arrive as their variant
   // name rather than the numeric value the generated .d.ts declares.
   const selectTool =
@@ -107,20 +109,19 @@ export default function MainControls() {
         </RadioGroupIconItem>
       </RadioGroupIcon>
 
+      {/* Arms the text tool rather than placing a box: the next drag on the
+          pages says how wide the text should be, and a plain click asks for a
+          box that sizes itself. Stays lit for as long as it is waiting for
+          that click. */}
       <button
         type="button"
-        className="flex size-9 items-center justify-center rounded-none border bg-card shadow-lg hover:bg-accent disabled:opacity-40"
+        className={`flex size-9 items-center justify-center rounded-none border shadow-lg hover:bg-accent disabled:opacity-40 ${
+          placingText ? "bg-accent text-accent-foreground" : "bg-card"
+        }`}
         aria-label="Add text"
-        title="Add text (T)"
-        onClick={() => {
-          // Throws when there is no 2D view to put text on, which is a real
-          // state - the user may have closed it - and not worth an alert.
-          try {
-            engine?.insert_text_box_centered();
-          } catch {
-            /* nowhere to place it */
-          }
-        }}
+        aria-pressed={placingText}
+        title="Add text (T) — click to place, or drag to set its width"
+        onClick={() => engine?.arm_text_tool()}
       >
         <svg viewBox="0 0 24 24" className="size-5">
           <path

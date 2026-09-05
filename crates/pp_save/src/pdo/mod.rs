@@ -3,8 +3,14 @@
 //! A PDO holds both a 3D model and the unfolded, page-arranged papercraft built
 //! from it, which is the same pair of things this editor works with. The import
 //! carries all of it across: geometry, textures, the cut lines that define the
-//! pieces, the position each piece occupies on its printed sheet, and any images
-//! the author pinned to the pages.
+//! pieces, the position each piece occupies on its printed sheet, and the images
+//! and captions the author pinned to the pages.
+//!
+//! A caption names the font its author had installed, which is a bare Windows
+//! family this app has no file for and no way to fetch. Those are substituted
+//! for the bundled default on the way in - see
+//! [`pp_core::print::resolve_font_family`] - and named in
+//! [`ImportReport::substituted_fonts`], since it changes how the sheet looks.
 //!
 //! ```no_run
 //! # fn main() -> anyhow::Result<()> {
@@ -24,7 +30,7 @@ use thiserror::Error;
 mod format;
 mod import;
 
-pub use format::{Document, PageSetup, PlacedImage};
+pub use format::{Document, PageSetup, PlacedImage, PlacedText};
 pub use import::ImportReport;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

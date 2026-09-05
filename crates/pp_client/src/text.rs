@@ -1,5 +1,10 @@
 //! Placing and editing text on the pages.
 //!
+//! A box is *placed* by drawing it out: see [`crate::tool::place_text`], where a
+//! drag becomes a box of that width and a click becomes one that sizes itself to
+//! its content. This module is the document-side half of that - the ids, the
+//! commands, and the edit lifecycle.
+//!
 //! The engine owns *what* the text says, how it looks, and - through
 //! [`pp_text`] - how it is shaped and drawn. What it does not own is the act of
 //! typing: that happens in an HTML `<textarea>` in the side panel, because the
@@ -27,12 +32,14 @@ use pp_editor::{
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-/// Why a text box couldn't be placed or updated.
+/// Why a text box couldn't be updated.
+///
+/// Nothing here for "not over the pages" any more: text can only be *started*
+/// from a cutting viewport's own handler, so being over the pages is a
+/// precondition of the gesture existing rather than something checked when it
+/// ends.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum TextError {
-    /// The cursor wasn't over a 2D view. Text lives on the pages, and there is
-    /// nowhere to put it in the folded 3D view.
-    NotOverPages,
     /// The named box isn't in the document (deleted, or undone away).
     NoSuchBox,
 }
@@ -41,7 +48,6 @@ impl std::error::Error for TextError {}
 impl core::fmt::Display for TextError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::NotOverPages => write!(f, "Text can only be placed on the 2D page view"),
             Self::NoSuchBox => write!(f, "That text box no longer exists"),
         }
     }
@@ -74,47 +80,14 @@ pub(crate) fn cutting_viewport_at(
         })
 }
 
-/// The command placing an empty text box centered at `center`, in world
-/// (centimeter) space, plus the id it will have.
-pub(crate) fn add_text_command(center: cgmath::Point2<f32>) -> (TextBoxId, CommandType) {
+/// The command placing an empty text box whose top-left corner is `anchor`, in
+/// world (centimeter) space, plus the id it will have.
+///
+/// The style carries the box's width when it was drawn out to one; see
+/// [`pp_core::print::TextStyle::wrap_width_cm`].
+pub(crate) fn add_text_command(anchor: [f32; 2], style: TextStyle) -> (TextBoxId, CommandType) {
     let id = next_text_box_id();
-    (id, CommandType::AddTextBox(AddTextBoxCommand::new(id, [center.x, center.y])))
-}
-
-/// The command placing an empty text box at the centre of the 2D view.
-///
-/// For a toolbar button, which has no cursor position to place against. Uses
-/// the first cutting viewport, since with more than one there is no better
-/// answer and the box is about to be dragged somewhere anyway.
-pub(crate) fn add_text_command_centered(
-    editor: &Editor,
-) -> Result<(TextBoxId, CommandType), TextError> {
-    let (viewport, cutting) = editor
-        .layout
-        .viewports
-        .values()
-        .find_map(|viewport| match &viewport.content {
-            ViewportContent::Cutting(cutting) => Some((viewport, cutting)),
-            ViewportContent::Folding(_) => None,
-        })
-        .ok_or(TextError::NotOverPages)?;
-    let area = &viewport.bounds.area;
-    let middle = cgmath::Point2::new(area.x + area.width / 2.0, area.y + area.height / 2.0);
-    Ok(add_text_command(cutting.world_pos(&viewport.bounds, middle)))
-}
-
-/// The command placing an empty text box under `pos`, in logical canvas pixels.
-///
-/// Used by the WASM entry point, which has a cursor position but no viewport in
-/// hand; the `T` keybind is already inside the viewport and calls
-/// [`add_text_command`] directly.
-pub(crate) fn add_text_command_at(
-    editor: &Editor,
-    pos: cgmath::Point2<f32>,
-) -> Result<(TextBoxId, CommandType), TextError> {
-    let (viewport, cutting) = cutting_viewport_at(editor, pos).ok_or(TextError::NotOverPages)?;
-    let center = cutting.world_pos(&viewport.bounds, pos * editor.layout.dpr);
-    Ok(add_text_command(center))
+    (id, CommandType::AddTextBox(AddTextBoxCommand::styled(id, anchor, style)))
 }
 
 /// The command turning an in-flight edit into one undo entry.
@@ -149,4 +122,10 @@ pub struct SelectedText {
     pub id: String,
     pub content: String,
     pub style: TextStyle,
+    /// The box's measured width in centimeters.
+    ///
+    /// Not part of the style, and not written back: it is what the panel seeds
+    /// the width field with when a box is switched from auto-sizing to a fixed
+    /// width, so that ticking the box doesn't visibly resize the text.
+    pub width_cm: f32,
 }

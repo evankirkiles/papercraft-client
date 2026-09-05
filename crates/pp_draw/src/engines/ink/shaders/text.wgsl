@@ -60,7 +60,21 @@ override cm_per_px: f32 = 0.008466667;
 const DEPTH_CLASS_STEP: f32 = 1.0 / 4096.0;
 const DEPTH_SLOT_SPAN: f32 = 0.5;
 const FLAG_SELECTED: u32 = (u32(1) << 0);
+// The glyphs are placeholder words standing in for text nobody has typed yet.
+const FLAG_PLACEHOLDER: u32 = (u32(1) << 1);
 const SELECTED_BORDER_WIDTH: f32 = 2.0;
+// How far the placeholder's ink is faded toward the paper, and the dash period
+// of the frame drawn around it, in screen pixels.
+const PLACEHOLDER_FADE: f32 = 0.65;
+const PLACEHOLDER_DASH_PX: f32 = 6.0;
+
+// Whether this box is showing a placeholder *and* we are drawing for the
+// screen. Both halves matter: the theme turns highlighting off for print, and
+// an empty box must leave no mark on paper - not its stand-in words, and not
+// the frame around them.
+fn _draw_placeholder() -> bool {
+    return theme.sizes.selection > 0.0 && bool(quad.flags & FLAG_PLACEHOLDER);
+}
 
 fn _apply_depth_offset(clip: vec4<f32>) -> vec4<f32> {
     let ndc_z = clip.z / clip.w;
@@ -111,11 +125,20 @@ fn vs_glyph(in: GlyphInput) -> GlyphOutput {
 
 @fragment
 fn fs_glyph(in: GlyphOutput) -> @location(0) vec4<f32> {
+    // A placeholder is an editor affordance, not content: it is drawn faded
+    // toward the paper so it reads as "nothing here yet" rather than as text,
+    // and it is dropped entirely when the theme says we are printing.
+    if (bool(quad.flags & FLAG_PLACEHOLDER) && !_draw_placeholder()) {
+        discard;
+    }
     // The atlas is single-channel coverage; the colour comes from the style.
     let coverage = textureSample(t_atlas, s_atlas, in.uv).r;
     var rgb = quad.color.rgb;
     if (theme.sizes.selection > 0.0 && bool(quad.flags & FLAG_SELECTED)) {
         rgb = mix(rgb, theme.colors.element_selected.rgb, 0.2);
+    }
+    if (bool(quad.flags & FLAG_PLACEHOLDER)) {
+        rgb = mix(rgb, theme.colors.background.rgb, PLACEHOLDER_FADE);
     }
     return vec4<f32>(rgb, coverage);
 }
@@ -143,24 +166,46 @@ fn vs_box(in: BoxInput) -> BoxOutput {
     return out;
 }
 
-// Selection outline. The interior is discarded rather than tinted - tinting it
-// would wash out the paper between the glyphs, where an image box legitimately
-// has its own pixels to tint.
+// The box's outline: solid when it is selected, dashed while it is empty and
+// showing its placeholder. The interior is discarded rather than tinted -
+// tinting it would wash out the paper between the glyphs, where an image box
+// legitimately has its own pixels to tint.
 @fragment
 fn fs_frame(in: BoxOutput) -> @location(0) vec4<f32> {
-    if (theme.sizes.selection <= 0.0 || !bool(quad.flags & FLAG_SELECTED)) {
+    let selected = theme.sizes.selection > 0.0 && bool(quad.flags & FLAG_SELECTED);
+    let placeholder = _draw_placeholder();
+    if (!selected && !placeholder) {
         discard;
     }
-    // Distance to the nearest edge of the box, in screen pixels, derived from
-    // the UVs so it survives rotation and scaling with no CPU work.
-    let to_edge = min(
-        min(in.uv.x, 1.0 - in.uv.x) / max(fwidth(in.uv.x), 1e-6),
-        min(in.uv.y, 1.0 - in.uv.y) / max(fwidth(in.uv.y), 1e-6),
+    // Distance from each edge in screen pixels, derived from the UVs so it
+    // survives rotation and scaling with no CPU work. The pair doubles as the
+    // position *along* the edges, which is what the dashes are cut from.
+    let px_x = in.uv.x / max(fwidth(in.uv.x), 1e-6);
+    let px_y = in.uv.y / max(fwidth(in.uv.y), 1e-6);
+    let width_px = 1.0 / max(fwidth(in.uv.x), 1e-6);
+    let height_px = 1.0 / max(fwidth(in.uv.y), 1e-6);
+    let from_x = min(px_x, width_px - px_x);
+    let from_y = min(px_y, height_px - px_y);
+    if (min(from_x, from_y) >= SELECTED_BORDER_WIDTH * theme.sizes.stroke_scale) {
+        discard;
+    }
+    // A selected box wins: an empty box being dragged should read as selected,
+    // not as a dashed hint.
+    if (selected) {
+        return theme.colors.element_selected;
+    }
+    // Dashes are cut along whichever edge this fragment belongs to - the near
+    // one - so the pattern runs around the frame rather than across it.
+    let along = select(px_x, px_y, from_y < from_x);
+    let dash = PLACEHOLDER_DASH_PX * theme.sizes.stroke_scale;
+    if (fract(along / (2.0 * dash)) > 0.5) {
+        discard;
+    }
+    // Faded like the words it frames, so the two read as one hint.
+    return vec4<f32>(
+        mix(quad.color.rgb, theme.colors.background.rgb, PLACEHOLDER_FADE),
+        1.0
     );
-    if (to_edge >= SELECTED_BORDER_WIDTH * theme.sizes.stroke_scale) {
-        discard;
-    }
-    return theme.colors.element_selected;
 }
 
 // Select index rendering. The whole box is one object, and the *whole* box is

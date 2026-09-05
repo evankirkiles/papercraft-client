@@ -17,7 +17,9 @@ pub struct ImageBoxExtra {
     pub asset: u64,
     /// Index into the GLTF `images` array.
     pub image: usize,
-    /// The image's local footprint, centered on the origin.
+    /// The image's local footprint, anchored at its top-left corner. Files
+    /// written before that convention stored it centered on the origin
+    /// instead; see [`super::text_box::anchor_top_left`].
     pub bounds: Rect<f32>,
     /// Where the box sits on the pages (column-major).
     pub transform: [[f32; 4]; 4],
@@ -60,14 +62,11 @@ pub fn load_image_boxes(state: &mut State, boxes: &[ImageBoxExtra], image_ids: &
         // Re-register the asset, so dropping the same file into a reopened
         // document reuses this image instead of embedding a second copy.
         state.image_assets.insert(asset, *image_id);
+        let (bounds, transform) =
+            super::text_box::anchor_top_left(extra.bounds, extra.transform.into());
         state.image_boxes.insert(
             ImageBoxId(extra.id),
-            ImageBox {
-                bounds: extra.bounds,
-                image: asset,
-                transform: extra.transform.into(),
-                is_dirty: true,
-            },
+            ImageBox { bounds, image: asset, transform, is_dirty: true },
         );
     });
 }

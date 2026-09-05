@@ -57,6 +57,16 @@ pub struct EditorState {
     #[serde(skip)]
     #[tsify(optional)]
     pub editing_text: Option<pp_core::TextBoxId>,
+
+    /// Whether the text tool is armed, i.e. the next click or drag on the pages
+    /// places a text box rather than selecting.
+    ///
+    /// Armed by `T` or the toolbar button, and disarmed by placing a box, by
+    /// Escape, or by clicking anywhere text cannot go. Serialized - unlike
+    /// [`Self::editing_text`], a bool crosses `serde_wasm_bindgen` perfectly
+    /// well - because the toolbar button has to show itself as active for as
+    /// long as it is waiting for that click.
+    pub placing_text: bool,
 }
 
 impl Default for EditorState {
@@ -68,6 +78,7 @@ impl Default for EditorState {
             select_tool: Default::default(),
             t: 1.0,
             editing_text: None,
+            placing_text: false,
         }
     }
 }

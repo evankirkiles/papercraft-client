@@ -4,6 +4,7 @@ use edit_text_box::EditTextBoxCommand;
 use make_cuts::MakeCutsCommand;
 use remove_image_boxes::RemoveImageBoxesCommand;
 use remove_text_boxes::RemoveTextBoxesCommand;
+use scale_boxes::ScaleBoxesCommand;
 use scale_mesh::ScaleMeshCommand;
 use select_elements::SelectCommand;
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,7 @@ pub mod edit_text_box;
 pub mod make_cuts;
 pub mod remove_image_boxes;
 pub mod remove_text_boxes;
+pub mod scale_boxes;
 pub mod scale_mesh;
 pub mod select_elements;
 pub mod set_print_layout;
@@ -213,6 +215,7 @@ pub enum CommandType {
     TransformPieces(TransformPiecesCommand),
     TransformMesh(TransformMeshCommand),
     ScaleMesh(ScaleMeshCommand),
+    ScaleBoxes(ScaleBoxesCommand),
     ClearCuts(ClearCutsCommand),
     MakeCuts(MakeCutsCommand),
     UpdateFlaps(UpdateFlapsCommand),
@@ -231,6 +234,7 @@ impl Command for CommandType {
             CommandType::TransformPieces(cmd) => cmd.execute(state),
             CommandType::TransformMesh(cmd) => cmd.execute(state),
             CommandType::ScaleMesh(cmd) => cmd.execute(state),
+            CommandType::ScaleBoxes(cmd) => cmd.execute(state),
             CommandType::ClearCuts(cmd) => cmd.execute(state),
             CommandType::MakeCuts(cmd) => cmd.execute(state),
             CommandType::UpdateFlaps(cmd) => cmd.execute(state),
@@ -249,6 +253,7 @@ impl Command for CommandType {
             CommandType::TransformPieces(cmd) => cmd.rollback(state),
             CommandType::TransformMesh(cmd) => cmd.rollback(state),
             CommandType::ScaleMesh(cmd) => cmd.rollback(state),
+            CommandType::ScaleBoxes(cmd) => cmd.rollback(state),
             CommandType::ClearCuts(cmd) => cmd.rollback(state),
             CommandType::MakeCuts(cmd) => cmd.rollback(state),
             CommandType::UpdateFlaps(cmd) => cmd.rollback(state),

@@ -1,9 +1,11 @@
+pub mod place_text;
 pub mod rotate;
 pub mod scale;
 pub mod select_box;
 pub mod select_paint;
 pub mod translate;
 
+pub use place_text::PlaceTextTool;
 pub use rotate::RotateTool;
 pub use scale::ScaleTool;
 pub use select_box::SelectBoxTool;
@@ -34,6 +36,7 @@ pub enum Tool {
     Scale(scale::ScaleTool),
     SelectBox(select_box::SelectBoxTool),
     SelectPaint(select_paint::SelectPaintTool),
+    PlaceText(place_text::PlaceTextTool),
 }
 
 impl serde::Serialize for Tool {
@@ -47,6 +50,7 @@ impl serde::Serialize for Tool {
             Tool::Scale(_) => "Scale",
             Tool::SelectBox(_) => "SelectBox",
             Tool::SelectPaint(_) => "SelectPaint",
+            Tool::PlaceText(_) => "PlaceText",
         };
         serializer.serialize_str(variant_name)
     }

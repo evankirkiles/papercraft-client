@@ -22,9 +22,12 @@ impl EventHandler for pp_editor::tool::ScaleTool {
                 // LMB "accepts" the tool changes, removing the scale tool and
                 // adding an entry onto the history stack for undoing the changes
                 MouseButton::Left => {
-                    ctx.history
-                        .borrow_mut()
-                        .add(pp_core::CommandType::TransformPieces(self.clone().into()));
+                    // A scale that was started and released without moving
+                    // changes nothing, and is not worth an undo entry.
+                    let command: pp_core::scale_boxes::ScaleBoxesCommand = self.clone().into();
+                    if !command.is_noop() {
+                        ctx.history.borrow_mut().add(pp_core::CommandType::ScaleBoxes(command));
+                    }
                     return Some(Ok(event::EventHandleSuccess::set_tool(None)));
                 }
                 // RMB cancels the tool

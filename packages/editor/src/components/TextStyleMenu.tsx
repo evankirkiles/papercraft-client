@@ -1,4 +1,4 @@
-import type { SelectedText, TextStyle } from "@paperarium/client";
+import type { SelectedText, TextAlign, TextStyle } from "@paperarium/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useEngine } from "@/contexts/EngineContext";
@@ -7,9 +7,10 @@ import { FONT_SIZES, FONTS, fontStack } from "@/fonts";
 /**
  * The words, font, size, color and leading of the selected text box.
  *
- * The style knobs are exactly the ones Pepakura exposes on a text record, which
- * is the whole set a `.pdo` can round-trip: there is no bold, italic or
- * alignment to offer.
+ * Most of the style knobs are the ones Pepakura exposes on a text record, which
+ * is the set a `.pdo` can round-trip: there is no bold or italic to offer. The
+ * last two - alignment, and whether the box wraps at a fixed width - have no
+ * `.pdo` counterpart and are simply lost on an export there.
  *
  * The `<textarea>` is where text is *edited*, rather than an overlay floating
  * over the glyphs. The browser gives us a caret, a selection, a clipboard, an
@@ -44,8 +45,40 @@ function fromHex(hex: string): [number, number, number] {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
+// Every field that can change has to be in here: the poll below compares on
+// this string alone, so a knob the key doesn't mention would never make it back
+// into the panel after an undo or a peer's edit.
 function styleKey(s: TextStyle): string {
-  return `${s.font_family}|${s.size_pt}|${s.line_spacing_cm}|${s.color.join(",")}`;
+  return [
+    s.font_family,
+    s.size_pt,
+    s.line_spacing_cm,
+    s.color.join(","),
+    s.align,
+    s.wrap_width_cm ?? "auto",
+  ].join("|");
+}
+
+const ALIGNMENTS: { value: TextAlign; label: string; lines: number[] }[] = [
+  { value: "Left", label: "Align left", lines: [1, 0.6, 0.85, 0.5] },
+  { value: "Center", label: "Align center", lines: [1, 0.6, 0.85, 0.5] },
+  { value: "Right", label: "Align right", lines: [1, 0.6, 0.85, 0.5] },
+];
+
+/** Four stacked rules, flushed the way the alignment they stand for is. */
+function AlignIcon({ align, lines }: { align: TextAlign; lines: number[] }) {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" aria-hidden>
+      {lines.map((width, i) => {
+        const length = width * 16;
+        const x =
+          align === "Left" ? 4 : align === "Right" ? 20 - length : 12 - length / 2;
+        return (
+          <rect key={i} x={x} y={4 + i * 4.5} width={length} height={2} fill="currentColor" />
+        );
+      })}
+    </svg>
+  );
 }
 
 export default function TextStyleMenu() {
@@ -62,6 +95,14 @@ export default function TextStyleMenu() {
   // clobber a half-entered number.
   const [leadingDraft, setLeadingDraft] = useState("");
   const editingLeading = useRef(false);
+  // ...and the same for the wrap width.
+  const [widthDraft, setWidthDraft] = useState("");
+  const editingWidth = useRef(false);
+  // The box the engine says is open for typing, polled alongside the selection.
+  // Kept in state rather than read on demand because it is what the focus
+  // effect below keys on: a double click opens a box that is *already*
+  // selected, so nothing about `selected` changes and only this does.
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!engine) return;
@@ -69,6 +110,7 @@ export default function TextStyleMenu() {
     const tick = () => {
       try {
         const next = engine.get_selected_text() ?? null;
+        setEditingId(engine.get_editing_text_box() ?? null);
         const key = next ? `${next.id}|${next.content}|${styleKey(next.style)}` : "";
         if (key !== lastKey.current) {
           lastKey.current = key;
@@ -77,6 +119,14 @@ export default function TextStyleMenu() {
             setLeadingDraft(next.style.line_spacing_cm.toFixed(2));
           }
           if (next && !editingContent.current) setContentDraft(next.content);
+          if (next && !editingWidth.current) {
+            // An auto-sized box has no width of its own to show, so the field
+            // previews the width it would take on if it were fixed: whatever it
+            // currently measures.
+            setWidthDraft(
+              (next.style.wrap_width_cm ?? next.width_cm).toFixed(2)
+            );
+          }
         }
       } catch {
         // engine still attaching; retry next frame
@@ -107,21 +157,26 @@ export default function TextStyleMenu() {
     [engine, selected]
   );
 
-  // A box the engine says is mid-edit was just placed - by `T` or the toolbar -
-  // so put the caret in the field and let the user type, rather than making
-  // them find it. Anything else leaves focus where the user put it.
+  // Puts the caret in the content field, at the end of whatever is already
+  // there, so typing continues the text rather than pushing it along in front
+  // of the cursor. `focus()` alone leaves the caret wherever the browser last
+  // had it, which for a field that has just been handed a different box's
+  // words is position zero.
+  const focusContent = useCallback(() => {
+    const field = contentRef.current;
+    if (!field || document.activeElement === field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, []);
+
+  // A box the engine says is mid-edit was just opened for typing - placed by
+  // `T` or the toolbar, or double-clicked on the canvas - so put the caret in
+  // the field rather than making the user find it. Anything else leaves focus
+  // where the user put it.
   useEffect(() => {
-    if (!engine || !selected) return;
-    let editing: string | undefined;
-    try {
-      editing = engine.get_editing_text_box();
-    } catch {
-      return;
-    }
-    if (editing === selected.id && document.activeElement !== contentRef.current) {
-      contentRef.current?.focus();
-    }
-  }, [engine, selected]);
+    if (!selected || editingId !== selected.id) return;
+    focusContent();
+  }, [editingId, selected, focusContent]);
 
   // Enter on a selected box is the keyboard way into the same field. The canvas
   // has focus at that point, so this listens at the document.
@@ -132,11 +187,11 @@ export default function TextStyleMenu() {
       const target = e.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       e.preventDefault();
-      contentRef.current?.focus();
+      focusContent();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [selected]);
+  }, [selected, focusContent]);
 
   if (!style || !selected) return null;
 
@@ -173,10 +228,20 @@ export default function TextStyleMenu() {
             engine?.commit_text_edit();
           }}
           onKeyDown={(e) => {
-            // Escape puts the box back as it was and hands the canvas its
-            // keyboard binds back; Enter has to stay a newline.
+            // Escape puts the box back as it was, and Enter keeps it. Both
+            // then blur, which is what hands the canvas its keyboard binds
+            // back: the engine's key listeners sit on the document and stand
+            // down while a field has focus.
             if (e.key === "Escape") {
               engine?.cancel_text_edit();
+              e.currentTarget.blur();
+            }
+            // Enter finishes the edit, since that is what it does in every
+            // other field here. A newline is still one keystroke away, on
+            // Shift+Enter, and the box keeps whatever was typed either way -
+            // the blur commits it.
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
               e.currentTarget.blur();
             }
           }}
@@ -261,6 +326,82 @@ export default function TextStyleMenu() {
             }
           />
         </div>
+      </div>
+
+      <div className="space-y-0.5">
+        <span className="block text-[10px] uppercase tracking-wide text-muted-foreground/70">
+          Align
+        </span>
+        <div className="flex" role="group" aria-label="Align">
+          {ALIGNMENTS.map(({ value, label, lines }) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={label}
+              aria-pressed={style.align === value}
+              title={label}
+              className={`flex flex-1 items-center justify-center border py-1 first:border-r-0 last:border-l-0 hover:bg-accent ${
+                style.align === value
+                  ? "bg-accent text-accent-foreground"
+                  : "bg-background"
+              }`}
+              onClick={() => apply({ ...style, align: value })}
+            >
+              <AlignIcon align={value} lines={lines} />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* A box either sizes itself to its longest line, or wraps at a width the
+          user drew or typed. Unticking keeps the words and drops only the wrap,
+          so it is never a destructive change. */}
+      <div className="space-y-0.5">
+        <label className="flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-muted-foreground/70">
+          <input
+            type="checkbox"
+            className="size-3"
+            checked={style.wrap_width_cm != null}
+            onChange={(e) =>
+              apply({
+                ...style,
+                // Ticking it on adopts the width the box already has, so the
+                // text doesn't jump the moment the box is made fixed.
+                wrap_width_cm: e.target.checked
+                  ? (style.wrap_width_cm ?? selected.width_cm)
+                  : undefined,
+              })
+            }
+          />
+          Fixed width (cm)
+        </label>
+        <input
+          id="text-width"
+          type="number"
+          min={0.1}
+          step={0.5}
+          disabled={style.wrap_width_cm == null}
+          className={`${INPUT_CLASS} tabular-nums disabled:opacity-40`}
+          value={widthDraft}
+          onFocus={() => {
+            editingWidth.current = true;
+          }}
+          onChange={(e) => setWidthDraft(e.target.value)}
+          onBlur={() => {
+            editingWidth.current = false;
+            const value = parseFloat(widthDraft);
+            const current = style.wrap_width_cm;
+            if (!Number.isFinite(value) || value <= 0) {
+              setWidthDraft((current ?? selected.width_cm).toFixed(2));
+              return;
+            }
+            if (current == null || Math.abs(value - current) < 1e-6) return;
+            apply({ ...style, wrap_width_cm: value });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+        />
       </div>
 
       <div className="space-y-0.5">

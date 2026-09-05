@@ -87,6 +87,16 @@ fn main() -> anyhow::Result<()> {
             );
         }
     }
+    if report.texts_placed > 0 {
+        println!("  placed {} text box(es) on the pages", report.texts_placed);
+    }
+    if !report.substituted_fonts.is_empty() {
+        println!(
+            "  note: no face for {}; drawn in {} instead",
+            report.substituted_fonts.join(", "),
+            pp_core::print::DEFAULT_FONT_FAMILY
+        );
+    }
     if !report.overhanging_parts.is_empty() {
         println!(
             "  warning: {} part(s) overhang the printable area: {}",

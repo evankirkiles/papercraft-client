@@ -71,6 +71,12 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     return out;
 }
 
+// A mid gray rather than white: these overlays are drawn over the 2D view,
+// where a white page is as common a backdrop as the dark canvas around it, and
+// pure white simply vanishes against the paper. 0.5 keeps enough contrast
+// against both.
+const TOOL_LINE: vec3<f32> = vec3<f32>(0.5, 0.5, 0.5);
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // return vec4<f32>(1.0, 0.0, 0.0, 1.0); // white dot
@@ -79,8 +85,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let dist_along_line = in.line_uv * total_length;
     let show = floor(dist_along_line / dash_length) % 2.0 == 0.0;
     if (show) {
-        return vec4<f32>(1.0, 1.0, 1.0, 1.0); // black line
+        return vec4<f32>(TOOL_LINE, 1.0); // dash
     } else {
-        return vec4<f32>(1.0, 1.0, 1.0, 0.0); // clear gaps
+        return vec4<f32>(TOOL_LINE, 0.0); // clear gaps
     }
 }

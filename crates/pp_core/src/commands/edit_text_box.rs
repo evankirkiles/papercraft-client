@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 
+use cgmath::Matrix4;
+
 use crate::{
     measures::Rect,
-    print::{TextBox, TextStyle},
+    print::{TextAlign, TextBox, TextStyle},
     TextBoxId,
 };
 
@@ -75,11 +77,38 @@ impl EditTextBoxCommand {
         self.before.content == self.after.content && self.before.style == self.after.style
     }
 
-    fn apply(&self, state: &mut crate::State, contents: &TextContents) {
+    /// How far to slide the box along its own top edge so that changing the
+    /// alignment doesn't also move the text.
+    ///
+    /// A box's local origin sits on the edge its alignment flushes to (see
+    /// [`TextAlign::anchor_fraction`]), so re-aligning moves the origin from one
+    /// point of the box to another. Left alone, the glyphs would jump by that
+    /// distance the moment the next layout ran - switching a 4cm box to
+    /// centered would slide it 2cm left. Shifting `transform` by the same
+    /// amount in the opposite direction is what keeps it where the user left
+    /// it, and re-aligning stays purely a question of where later text goes.
+    ///
+    /// Measured against `before.bounds.width` in both directions rather than
+    /// each snapshot's own, so that undo retraces exactly the step redo took.
+    /// The two agree anyway - alignment does not change how wide a box
+    /// measures - and pinning it to one of them is what makes that a guarantee
+    /// rather than an observation.
+    fn align_shift(&self, from: TextAlign, to: TextAlign) -> Matrix4<f32> {
+        let dx = (to.anchor_fraction() - from.anchor_fraction()) * self.before.bounds.width;
+        Matrix4::from_translation(cgmath::Vector3::new(dx, 0.0, 0.0))
+    }
+
+    fn apply(&self, state: &mut crate::State, from: &TextContents, to: &TextContents) {
         let Some(text_box) = state.text_boxes.get_mut(&self.id) else { return };
-        text_box.content = contents.content.clone();
-        text_box.style = contents.style.clone();
-        text_box.bounds = contents.bounds;
+        if from.style.align != to.style.align {
+            // Post-multiplied: the shift is in the box's own space, which is
+            // where the anchor moved. See `print::text_box::anchored_for`.
+            text_box.transform =
+                text_box.transform * self.align_shift(from.style.align, to.style.align);
+        }
+        text_box.content = to.content.clone();
+        text_box.style = to.style.clone();
+        text_box.bounds = to.bounds;
         // The words or the face may both have changed, and `bounds` above came
         // from whoever recorded this command, not from shaping it here.
         text_box.needs_layout = true;
@@ -89,12 +118,12 @@ impl EditTextBoxCommand {
 
 impl Command for EditTextBoxCommand {
     fn execute(&self, state: &mut crate::State) -> Result<(), CommandError> {
-        self.apply(state, &self.after);
+        self.apply(state, &self.before, &self.after);
         Ok(())
     }
 
     fn rollback(&self, state: &mut crate::State) -> Result<(), CommandError> {
-        self.apply(state, &self.before);
+        self.apply(state, &self.after, &self.before);
         Ok(())
     }
 }
@@ -186,6 +215,55 @@ mod tests {
 
         command.rollback(&mut state).expect("rollback");
         assert_eq!(state.text_boxes[&id].style.size_pt, crate::print::DEFAULT_SIZE_PT);
+    }
+
+    /// Re-aligning a box moves its local origin from one edge to another, so
+    /// the placement has to move the other way or the text would jump. What
+    /// the user sees is the same glyphs in the same place, flushed differently
+    /// as they type on.
+    #[test]
+    fn re_aligning_a_box_does_not_move_its_text() {
+        let (mut state, id) = placed();
+        // A 4cm box, anchored at its left edge and placed at x = 10.
+        let mut after = typed("Bulbasaur", Dimensions { width: 4.0, height: 1.0 });
+        after.bounds =
+            crate::print::anchored_for(Dimensions { width: 4.0, height: 1.0 }, TextAlign::Left);
+        EditTextBoxCommand::new(id, &state.text_boxes[&id], after)
+            .execute(&mut state)
+            .expect("type");
+        state.text_boxes.get_mut(&id).unwrap().transform =
+            Matrix4::from_translation(cgmath::Vector3::new(10.0, 0.0, 0.0));
+
+        let style = TextStyle { align: TextAlign::Center, ..TextStyle::default() };
+        let command = EditTextBoxCommand::restyle(id, &state.text_boxes[&id], style);
+        command.execute(&mut state).expect("re-align");
+
+        // The anchor moved 2cm right, to where the box's center now sits, so
+        // the same glyphs still span 10..14 once the box is re-measured.
+        let text_box = &state.text_boxes[&id];
+        let placed_x = text_box.transform.w.x;
+        assert!((placed_x - 12.0).abs() < 1e-5, "got {placed_x}");
+
+        command.rollback(&mut state).expect("undo");
+        let placed_x = state.text_boxes[&id].transform.w.x;
+        assert!((placed_x - 10.0).abs() < 1e-5, "undo retraces the shift exactly: {placed_x}");
+    }
+
+    /// An edit that leaves the alignment alone must not touch the placement at
+    /// all - restyling the size or the colour is not a move.
+    #[test]
+    fn an_edit_that_keeps_the_alignment_leaves_the_placement_alone() {
+        let (mut state, id) = placed();
+        let placement = Matrix4::from_translation(cgmath::Vector3::new(7.0, -3.0, 0.0));
+        state.text_boxes.get_mut(&id).unwrap().transform = placement;
+
+        let style = TextStyle { size_pt: 32.0, ..TextStyle::default() };
+        let command = EditTextBoxCommand::restyle(id, &state.text_boxes[&id], style);
+        command.execute(&mut state).expect("restyle");
+        assert_eq!(state.text_boxes[&id].transform, placement);
+
+        command.rollback(&mut state).expect("undo");
+        assert_eq!(state.text_boxes[&id].transform, placement);
     }
 
     /// An edit that changes neither the words nor the style is not worth an

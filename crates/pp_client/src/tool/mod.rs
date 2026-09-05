@@ -7,6 +7,7 @@ use pp_draw::select::{PixelData, SelectionMask, PIXEL_KIND_IMAGE_BOX, PIXEL_KIND
 use pp_editor::{state::SelectionMode, tool::Tool};
 use slotmap::KeyData;
 
+pub mod place_text;
 pub mod rotate;
 pub mod scale;
 pub mod select_box;
@@ -28,6 +29,7 @@ impl EventHandler for Tool {
             Tool::Scale(tool) => tool.handle_event(ctx, editor_state, ev),
             Tool::SelectBox(tool) => tool.handle_event(ctx, editor_state, ev),
             Tool::SelectPaint(tool) => tool.handle_event(ctx, editor_state, ev),
+            Tool::PlaceText(tool) => tool.handle_event(ctx, editor_state, ev),
         }
     }
 }

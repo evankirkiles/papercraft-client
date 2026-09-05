@@ -13,6 +13,9 @@ bitflags! {
     #[derive(Debug, Copy, Clone)]
     pub struct PlacedQuadFlags: u32 {
         const SELECTED = 1 << 0;
+        /// This box is standing in for text that hasn't been typed yet, so the
+        /// glyphs being drawn are the placeholder's rather than the document's.
+        const PLACEHOLDER = 1 << 1;
     }
 }
 
@@ -35,6 +38,11 @@ pub struct QuadPlacement {
     /// colour has to arrive here. A picture carries its own colour and passes
     /// white, which multiplies to a no-op.
     pub color: [f32; 3],
+    /// Whether the glyphs being drawn stand in for text the user hasn't typed
+    /// yet, which the shader greys and frames - and keeps off the printed page.
+    /// Always false for a picture, which has no such state: an image box
+    /// without an image is never placed at all.
+    pub placeholder: bool,
 }
 
 #[repr(C)]
@@ -70,15 +78,17 @@ pub struct PlacedQuadUniform {
 
 impl PlacedQuadUniform {
     pub(crate) fn new(placement: &QuadPlacement, selected: bool, depth_slot: f32) -> Self {
-        let QuadPlacement { select_id, kind, bounds, transform, color } = placement;
+        let QuadPlacement { select_id, kind, bounds, transform, color, placeholder } = placement;
+        let mut flags = PlacedQuadFlags::empty();
+        flags.set(PlacedQuadFlags::SELECTED, selected);
+        flags.set(PlacedQuadFlags::PLACEHOLDER, *placeholder);
         Self {
             affine: (*transform).into(),
             bounds: [bounds.x, bounds.y, bounds.width, bounds.height],
             color: [color[0], color[1], color[2], 1.0],
             select_id: [*select_id as u32, (*select_id >> 32) as u32],
             kind: *kind,
-            flags: if selected { PlacedQuadFlags::SELECTED } else { PlacedQuadFlags::empty() }
-                .bits(),
+            flags: flags.bits(),
             depth_slot,
             _padding: [0.0; 3],
         }

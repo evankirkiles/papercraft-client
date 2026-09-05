@@ -181,11 +181,39 @@ pub struct PlacedImage {
     pub texture: Texture,
 }
 
+/// A run of text the author placed on the unfolded pages.
+///
+/// Pepakura's other decoration layer, beside [`PlacedImage`]: a caption pinned
+/// to the page plane rather than mapped onto the model, printed along with the
+/// parts. Its knobs are the ones the file's text dialog offers - a face, a
+/// size, a color, and the leading between lines - and there is nothing else in
+/// the record for an import to drop.
+#[derive(Debug, Clone)]
+pub struct PlacedText {
+    /// Where it sits on the page plane: `[left, top, width, height]` in
+    /// millimetres, the same shape and origin as [`Part::bbox`].
+    pub bbox: [f64; 4],
+    /// Extra leading between lines, in millimetres.
+    pub line_spacing_mm: f64,
+    /// The ink color, sRGB. Stored as `RGB0`, so the fourth byte is dropped.
+    pub color: [u8; 3],
+    /// The em size, in points.
+    pub size_pt: i32,
+    /// The family name the author picked, which is a bare Windows one like
+    /// `Berlin Sans FB` and so need not be a face anybody else has.
+    pub font: String,
+    /// The lines as typed. Pepakura stores them already broken, one string
+    /// each, so the layout comes across without having to be re-wrapped.
+    pub lines: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Unfold {
     /// Multiplier taking the model's 3D units to unfolded millimetres.
     pub scale: f64,
     pub parts: Vec<Part>,
+    /// Text pinned to the pages.
+    pub texts: Vec<PlacedText>,
     /// Images pinned to the pages, over-the-parts ones first.
     pub images: Vec<PlacedImage>,
 }
@@ -237,6 +265,23 @@ fn read_texture(r: &mut Reader) -> Result<Texture, PdoError> {
         .map_err(|_| PdoError::Malformed("could not inflate texture data"))?;
     rgb.resize(expected, 0);
     Ok(Texture { width: width as u32, height: height as u32, rgb })
+}
+
+/// One text block: a box, the knobs it is drawn with, and the lines themselves.
+fn read_text(r: &mut Reader, wide: bool, shift: u8) -> Result<PlacedText, PdoError> {
+    let bbox = [r.f64()?, r.f64()?, r.f64()?, r.f64()?];
+    let line_spacing_mm = r.f64()?;
+    // Stored as `RGB0`: one byte per channel with a fourth left over, rather
+    // than the `0BGR` a Windows `COLORREF` would be.
+    let rgb0 = r.take(4)?;
+    let color = [rgb0[0], rgb0[1], rgb0[2]];
+    let size_pt = r.i32()?;
+    let font = r.string(wide, shift)?;
+    let mut lines = Vec::new();
+    for _ in 0..r.i32()?.max(0) {
+        lines.push(r.string(wide, shift)?);
+    }
+    Ok(PlacedText { bbox, line_spacing_mm, color, size_pt, font, lines })
 }
 
 impl Document {
@@ -369,13 +414,9 @@ impl Document {
                 }
                 parts.push(Part { object, name, bbox });
             }
+            let mut texts = Vec::new();
             for _ in 0..r.i32()?.max(0) {
-                // text block: box, line spacing, color, font size, font name
-                r.take(48)?;
-                r.string(wide, shift)?;
-                for _ in 0..r.i32()?.max(0) {
-                    r.string(wide, shift)?;
-                }
+                texts.push(read_text(&mut r, wide, shift)?);
             }
             // Images placed over, then under, the unfolded parts
             let mut images = Vec::new();
@@ -386,7 +427,7 @@ impl Document {
                     images.push(PlacedImage { bbox, over, texture });
                 }
             }
-            unfold = Some(Unfold { scale, parts, images });
+            unfold = Some(Unfold { scale, parts, texts, images });
         }
 
         Ok(Document {
@@ -492,6 +533,57 @@ mod tests {
         out.extend_from_slice(&(deflated.len() as i32).to_le_bytes());
         out.extend_from_slice(&deflated);
         out
+    }
+
+    /// A text block, as `read_text` expects it: the box, the leading, an `RGB0`
+    /// color, the point size, then the font name and the lines.
+    fn text_blob(lines: &[&str]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for v in [12.0f64, 34.0, 50.0, 20.0, 2.5] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&[255, 128, 0, 0]);
+        out.extend_from_slice(&18i32.to_le_bytes());
+        let string = |out: &mut Vec<u8>, text: &str| {
+            out.extend_from_slice(&(text.len() as u32 + 1).to_le_bytes());
+            out.extend_from_slice(text.as_bytes());
+            out.push(0);
+        };
+        string(&mut out, "Berlin Sans FB");
+        out.extend_from_slice(&(lines.len() as i32).to_le_bytes());
+        for line in lines {
+            string(&mut out, line);
+        }
+        out
+    }
+
+    /// The knobs Pepakura's text dialog offers, in the order the block stores
+    /// them. Reading them wrong would not just lose a caption's style, it would
+    /// leave the reader adrift inside the block - hence the assertion that the
+    /// whole thing was consumed.
+    #[test]
+    fn a_text_block_is_read_with_its_style_and_lines() {
+        let data = text_blob(&["Fold along", "the dotted line"]);
+        let mut r = Reader::new(&data);
+        let text = read_text(&mut r, false, 0).unwrap();
+
+        assert_eq!(text.bbox, [12.0, 34.0, 50.0, 20.0]);
+        assert_eq!(text.line_spacing_mm, 2.5);
+        assert_eq!(text.color, [255, 128, 0], "RGB0, with the fourth byte dropped");
+        assert_eq!(text.size_pt, 18);
+        assert_eq!(text.font, "Berlin Sans FB");
+        assert_eq!(text.lines, ["Fold along", "the dotted line"]);
+        assert!(r.i32().is_err(), "the whole block should have been consumed");
+    }
+
+    /// A caption with no lines is still a whole record, and skipping it wrongly
+    /// would desynchronize everything after it.
+    #[test]
+    fn an_empty_text_block_is_still_consumed() {
+        let data = text_blob(&[]);
+        let mut r = Reader::new(&data);
+        assert!(read_text(&mut r, false, 0).unwrap().lines.is_empty());
+        assert!(r.i32().is_err());
     }
 
     /// The images Pepakura pins to the pages sit between the text blocks and the

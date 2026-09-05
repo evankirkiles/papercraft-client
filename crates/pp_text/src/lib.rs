@@ -23,6 +23,6 @@ pub mod fonts;
 pub mod system;
 pub mod units;
 
-pub use system::TextSystem;
+pub use system::{TextSystem, PLACEHOLDER};
 
 pub use units::{cm_to_px, pt_to_px, px_to_cm, CM_PER_PX, PX_PER_PT, RASTER_DPI};

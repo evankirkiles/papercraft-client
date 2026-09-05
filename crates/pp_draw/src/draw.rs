@@ -29,7 +29,6 @@ impl<'window> Renderer<'window> {
             mesh.bind_model(render_pass);
             engine_ink.draw_mesh(&self.ctx, selection_mode, render_pass, mesh, is_xray);
         });
-        engine_overlay.bbox.draw(&self.ctx, render_pass);
         // self.draw_cutting(selection_mode, render_pass);
     }
 

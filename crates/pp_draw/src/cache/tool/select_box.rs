@@ -1,5 +1,3 @@
-use pp_editor::tool::SelectBoxTool;
-
 use crate::gpu::{self, shared::bind_group_layouts::BindGroup};
 
 #[repr(C)]
@@ -38,7 +36,7 @@ impl SelectBoxToolGPU {
         })
     }
 
-    pub fn new(ctx: &gpu::Context, _: &SelectBoxTool) -> Self {
+    pub fn new(ctx: &gpu::Context) -> Self {
         let buf = gpu::UniformBuf::new(
             ctx,
             "tool.select_box".to_string(),
@@ -54,14 +52,23 @@ impl SelectBoxToolGPU {
         }
     }
 
-    pub fn sync(&mut self, ctx: &gpu::Context, tool: &mut SelectBoxTool) {
-        if tool.is_dirty {
-            let uniform = SelectBoxToolUniform {
-                start_pos: tool.start_pos.into(),
-                end_pos: tool.end_pos.into(),
-            };
+    /// Uploads the rectangle's two corners, in physical pixels.
+    ///
+    /// Takes the corners rather than a tool, because both the box select and
+    /// the text tool's drag are drawn with these resources and neither owns
+    /// them.
+    pub fn sync(
+        &mut self,
+        ctx: &gpu::Context,
+        is_dirty: &mut bool,
+        start_pos: cgmath::Point2<f32>,
+        end_pos: cgmath::Point2<f32>,
+    ) {
+        if *is_dirty {
+            let uniform =
+                SelectBoxToolUniform { start_pos: start_pos.into(), end_pos: end_pos.into() };
             self.buf.update(ctx, &[uniform]);
-            tool.is_dirty = false;
+            *is_dirty = false;
         }
     }
 

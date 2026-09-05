@@ -103,7 +103,9 @@ export default function HelpButton() {
                 <Kbd>G</Kbd>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Place text (2D)</span>
+                <span className="text-muted-foreground">
+                  Text: click, or drag a width (2D)
+                </span>
                 <Kbd>T</Kbd>
               </div>
               <div className="flex items-center justify-between">

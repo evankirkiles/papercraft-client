@@ -48,6 +48,22 @@ pub struct SelectionState {
     pub is_dirty: bool,
 }
 
+impl SelectionState {
+    /// Whether nothing at all is selected.
+    ///
+    /// Every set, not just the mesh elements: a selection holding only an image
+    /// or a text box is still a selection, and clearing it is still a change
+    /// worth an undo entry.
+    pub fn is_empty(&self) -> bool {
+        self.verts.is_empty()
+            && self.edges.is_empty()
+            && self.faces.is_empty()
+            && self.pieces.is_empty()
+            && self.image_boxes.is_empty()
+            && self.text_boxes.is_empty()
+    }
+}
+
 impl State {
     /// Select all elements
     pub fn select_all(&mut self, action: SelectionActionType) {

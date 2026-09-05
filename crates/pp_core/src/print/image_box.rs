@@ -7,14 +7,18 @@ use crate::{bounds::Aabb3, measures::Rect, ImageAssetId};
 /// printed along with them.
 ///
 /// Geometry is split the same way a [`Piece`](crate::mesh::piece::Piece)'s is:
-/// `bounds` is the picture's own footprint, centered on the origin, and
-/// `transform` is where it ended up. Keeping placement entirely in the affine
-/// means translate / rotate / scale are all just another delta multiplied in,
-/// and rotation and scaling happen about the image's center for free.
+/// `bounds` is the picture's own footprint and `transform` is where it ended up.
+/// Keeping placement entirely in the affine means translate / rotate / scale are
+/// all just another delta multiplied in, and rotation and scaling happen about
+/// the image's center for free - [`Self::center`] derives that from `bounds`,
+/// so it costs nothing that the rect is not centered on the origin itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImageBox {
-    /// The image's footprint in centimeters *before* `transform`, centered on
-    /// the origin. Its aspect ratio is the source image's.
+    /// The image's footprint in centimeters *before* `transform`, anchored at
+    /// its own top-left corner: `x` is 0 and `y` is `-height`, so the local
+    /// origin is the corner `transform` places. Its aspect ratio is the source
+    /// image's. See [`crate::print::TextBox::bounds`], which shares the
+    /// convention and is where it earns its keep.
     pub bounds: Rect<f32>,
     /// The image being drawn, by content id. Resolved through
     /// [`State::image_for_asset`](crate::State::image_for_asset).
@@ -32,23 +36,38 @@ pub(crate) fn dirty() -> bool {
     true
 }
 
+/// A footprint of `size` anchored at its own top-left corner.
+///
+/// The convention every placed box's `bounds` follows: the local origin is the
+/// box's top-left, so `transform` names that corner and the box grows right and
+/// down from it. Text is why it exists - a box that reflows has to keep the
+/// corner the user drew put, rather than expanding in every direction at once -
+/// and images share it so there is one rule rather than two.
+pub fn anchored(size: crate::measures::Dimensions<f32>) -> Rect<f32> {
+    Rect { x: 0.0, y: -size.height, width: size.width, height: size.height }
+}
+
 impl ImageBox {
     /// A box holding `image` at its natural `size` (in centimeters), placed with
     /// its center at `center`.
+    ///
+    /// Still stated as a center, because an image dropped on the page belongs
+    /// under the cursor rather than hanging off it; the top-left anchoring is
+    /// internal, and the translation carries the half-size that reconciles the
+    /// two.
     pub fn new(
         image: ImageAssetId,
         size: crate::measures::Dimensions<f32>,
         center: [f32; 2],
     ) -> Self {
         Self {
-            bounds: Rect {
-                x: -size.width / 2.0,
-                y: -size.height / 2.0,
-                width: size.width,
-                height: size.height,
-            },
+            bounds: anchored(size),
             image,
-            transform: Matrix4::from_translation(cgmath::Vector3::new(center[0], center[1], 0.0)),
+            transform: Matrix4::from_translation(cgmath::Vector3::new(
+                center[0] - size.width / 2.0,
+                center[1] + size.height / 2.0,
+                0.0,
+            )),
             is_dirty: true,
         }
     }
@@ -92,7 +111,7 @@ impl ImageBox {
 impl Default for ImageBox {
     fn default() -> Self {
         Self {
-            bounds: Rect { x: -0.5, y: -0.5, width: 1.0, height: 1.0 },
+            bounds: Rect { x: 0.0, y: -1.0, width: 1.0, height: 1.0 },
             image: ImageAssetId(0),
             transform: Matrix4::identity(),
             is_dirty: true,
