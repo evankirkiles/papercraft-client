@@ -24,6 +24,17 @@ pub enum MouseButton {
     Forward,
 }
 
+/// How pointer input drives the camera. `Trackpad` is the default two-finger
+/// scheme (scroll orbits/pans, modifiers pick pan/dolly); `Mouse` is the
+/// Blender-style scheme (middle-drag orbits/pans, scroll dollies/zooms).
+#[wasm_bindgen]
+#[derive(Debug, Default, Clone, Copy, PartialEq, PartialOrd)]
+pub enum NavigationMode {
+    #[default]
+    Trackpad,
+    Mouse,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum PointerEvent {
     Enter,
@@ -50,7 +61,16 @@ pub(crate) enum UserEvent {
     Pointer(PointerEvent),
     MouseInput(MouseInputEvent),
     KeyboardInput(KeyboardInputEvent),
-    MouseWheel { delta: cgmath::Point2<f32> },
+    MouseWheel {
+        delta: cgmath::Point2<f32>,
+    },
+    /// A pointer move made while a mouse button is held, in mouse navigation
+    /// mode. Carries the screen-space delta since the last move, not an
+    /// absolute position, since that is all the camera needs.
+    MouseDrag {
+        delta: cgmath::Point2<f32>,
+        button: MouseButton,
+    },
 }
 
 // Successful responses of an Event Handler
@@ -85,6 +105,7 @@ pub(crate) struct EventContext {
     pub(crate) history: Rc<RefCell<command::MultiplayerCommandStack>>,
     pub(crate) renderer: Rc<RefCell<Option<pp_draw::Renderer<'static>>>>,
     pub(crate) modifiers: keyboard::ModifierKeys,
+    pub(crate) navigation_mode: NavigationMode,
     pub(crate) surface_dpi: f32,
     pub(crate) surface_size: Dimensions<f32>,
     pub(crate) last_mouse_pos: Option<cgmath::Point2<f32>>,

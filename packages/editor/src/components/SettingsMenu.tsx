@@ -9,6 +9,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useEditor } from "@/contexts/EditorContext";
 import { useEngine } from "@/contexts/EngineContext";
+import { useNavigationMode } from "@/contexts/navigation";
 
 interface Dimensions {
   width: number;
@@ -21,6 +22,7 @@ const DIMENSION_FIELDS: (keyof Dimensions)[] = ["width", "depth", "height"];
 export default function SettingsMenu() {
   const engine = useEngine();
   const editor = useEditor();
+  const { navigationMode, setNavigationMode } = useNavigationMode();
 
   // The model's real-world dimensions (cm), as last read from the Rust side.
   // Editing a field computes a uniform scale factor (newValue / current) and
@@ -113,6 +115,19 @@ export default function SettingsMenu() {
                 id="settings-xray"
                 checked={editor?.state.is_xray ?? false}
                 onCheckedChange={(checked) => engine?.set_is_xray(checked)}
+              />
+            </label>
+            <label
+              htmlFor="settings-mouse-nav"
+              className="flex items-center justify-between cursor-pointer"
+            >
+              <span className="text-muted-foreground">Mouse navigation</span>
+              <Switch
+                id="settings-mouse-nav"
+                checked={navigationMode === "mouse"}
+                onCheckedChange={(checked) =>
+                  setNavigationMode(checked ? "mouse" : "trackpad")
+                }
               />
             </label>
             <div>

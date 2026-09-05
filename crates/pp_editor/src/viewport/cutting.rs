@@ -97,4 +97,23 @@ impl CuttingViewport {
             self.camera.eye.y + ndc.y / self.camera.zoom,
         )
     }
+
+    /// Zooms while keeping the world point under `cursor_px` (physical pixels
+    /// within the canvas, matching [`Self::world_pos`]) pinned to the cursor, so
+    /// scrolling zooms toward wherever the cursor sits rather than the center.
+    /// The world point under the cursor is captured, the zoom applied, then the
+    /// camera panned by however far that point drifted.
+    pub fn zoom_to_cursor(
+        &mut self,
+        delta: f32,
+        fit_radius: f32,
+        bounds: &ViewportBounds,
+        cursor_px: cgmath::Point2<f32>,
+    ) {
+        let before = self.world_pos(bounds, cursor_px);
+        self.camera.zoom(delta, fit_radius);
+        let after = self.world_pos(bounds, cursor_px);
+        self.camera.eye += before - after;
+        self.camera.is_dirty = true;
+    }
 }

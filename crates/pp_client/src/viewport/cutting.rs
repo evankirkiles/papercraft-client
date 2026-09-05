@@ -134,12 +134,36 @@ impl ViewportEventHandler for CuttingViewport {
                 return Some(Ok(EventHandleSuccess::stop_propagation()));
             }
             UserEvent::MouseWheel { delta } => {
-                if ctx.modifiers.super_pressed() {
+                // Whether this scroll zooms depends on the navigation mode:
+                // always in mouse mode, only with Cmd in trackpad mode.
+                let is_zoom = match ctx.navigation_mode {
+                    event::NavigationMode::Mouse => true,
+                    event::NavigationMode::Trackpad => ctx.modifiers.super_pressed(),
+                };
+                if is_zoom {
                     let fit_radius = ctx.state.borrow().world_bounds().bounding_radius();
-                    self.camera.zoom(delta.y * 0.5, fit_radius);
+                    // Zoom toward the cursor so the world point under it stays
+                    // put. Falls back to a plain center zoom if the pointer
+                    // position isn't known yet.
+                    match ctx.last_mouse_pos {
+                        Some(cursor) => self.zoom_to_cursor(
+                            delta.y * 0.5,
+                            fit_radius,
+                            bounds,
+                            cursor * ctx.surface_dpi,
+                        ),
+                        None => self.camera.zoom(delta.y * 0.5, fit_radius),
+                    }
                 } else {
                     self.camera.pan(delta);
-                };
+                }
+            }
+            // Mouse-mode middle-drag pans, with or without Shift: the 2D view is
+            // an orthographic top-down, so there is no orbit to distinguish. The
+            // raw screen delta grabs the view (drag right -> content follows the
+            // cursor).
+            UserEvent::MouseDrag { delta, button: event::MouseButton::Middle } => {
+                self.camera.pan(delta);
             }
             _ => {}
         };

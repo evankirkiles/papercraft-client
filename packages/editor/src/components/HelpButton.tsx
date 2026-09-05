@@ -11,9 +11,12 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useEngine } from "@/contexts/EngineContext";
+import { useNavigationMode } from "@/contexts/navigation";
 
 export default function HelpButton() {
   const engine = useEngine();
+  const { navigationMode } = useNavigationMode();
+  const isMouse = navigationMode === "mouse";
   // A print run renders one page per frame, so it takes a moment on a large
   // layout. Block a second run rather than letting it reject.
   const [isPrinting, setIsPrinting] = useState(false);
@@ -56,30 +59,55 @@ export default function HelpButton() {
             <div>
               <h3 className="font-semibold mb-1">Controls</h3>
               <p className="text-xs text-muted-foreground">
-                Trackpad-oriented keyboard shortcuts
+                {isMouse
+                  ? "Mouse-oriented navigation"
+                  : "Trackpad-oriented navigation"}
               </p>
             </div>
             <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Orbit</span>
-                <Kbd>Scroll</Kbd>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Zoom</span>
-                <KbdGroup>
-                  <Kbd>⌘</Kbd>
-                  <span className="text-muted-foreground">+</span>
-                  <Kbd>Scroll</Kbd>
-                </KbdGroup>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Pan</span>
-                <KbdGroup>
-                  <Kbd>⇧</Kbd>
-                  <span className="text-muted-foreground">+</span>
-                  <Kbd>Scroll</Kbd>
-                </KbdGroup>
-              </div>
+              {isMouse ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Orbit / Pan (2D)</span>
+                    <Kbd>Middle-drag</Kbd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Pan</span>
+                    <KbdGroup>
+                      <Kbd>⇧</Kbd>
+                      <span className="text-muted-foreground">+</span>
+                      <Kbd>Middle-drag</Kbd>
+                    </KbdGroup>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Dolly / Zoom</span>
+                    <Kbd>Scroll</Kbd>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Orbit</span>
+                    <Kbd>Scroll</Kbd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Zoom</span>
+                    <KbdGroup>
+                      <Kbd>⌘</Kbd>
+                      <span className="text-muted-foreground">+</span>
+                      <Kbd>Scroll</Kbd>
+                    </KbdGroup>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Pan</span>
+                    <KbdGroup>
+                      <Kbd>⇧</Kbd>
+                      <span className="text-muted-foreground">+</span>
+                      <Kbd>Scroll</Kbd>
+                    </KbdGroup>
+                  </div>
+                </>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Toggle X-Ray Mode</span>
                 <Kbd>⇥</Kbd>

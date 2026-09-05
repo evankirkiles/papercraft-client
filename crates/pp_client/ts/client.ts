@@ -1,5 +1,5 @@
 import { ModifierKeys } from "./modifiers";
-import { App, Editor, PressedState } from "./wasm/client";
+import { App, Editor, NavigationMode, PressedState } from "./wasm/client";
 
 // TODO: Clean this up
 const DOCUMENT_EVENTS = [
@@ -24,11 +24,16 @@ function isTyping(target: EventTarget | null): boolean {
 
 const CANVAS_EVENTS = [
   "wheel",
+  "pointerdown",
   "pointermove",
+  "pointerup",
   "mousedown",
   "mouseup",
   "dblclick",
 ] as const satisfies (keyof HTMLElementEventMap)[];
+
+/** DOM `MouseEvent.button` code for the middle (wheel) button. */
+const MIDDLE_BUTTON = 1;
 
 export class PaperClient
   extends App
@@ -41,6 +46,10 @@ export class PaperClient
   private _canvas: HTMLCanvasElement | undefined;
   private abortController: AbortController | undefined;
   private modifiers = new ModifierKeys();
+  // Mirrors the engine's navigation mode so the DOM handlers can gate the
+  // middle-button drag behavior (autoscroll suppression, pointer capture)
+  // without a round-trip into WASM. Kept in sync via `set_navigation_mode`.
+  private navigationMode: NavigationMode = NavigationMode.Trackpad;
 
   public editor: Editor = super.get_editor_snapshot();
 
@@ -117,8 +126,37 @@ export class PaperClient
     super.unattach();
   }
 
+  /**
+   * Selects the pointer-to-camera scheme, keeping the JS-side mirror in sync
+   * with the engine. The persisted preference lives in localStorage on the
+   * React side, which calls this on load and on change.
+   */
+  set_navigation_mode(mode: NavigationMode) {
+    this.navigationMode = mode;
+    super.set_navigation_mode(mode);
+  }
+
   onpointermove(e: PointerEvent) {
-    this.handle_mouse_move(e.offsetX, e.offsetY);
+    this.handle_mouse_move(e.offsetX, e.offsetY, e.buttons);
+  }
+
+  /**
+   * In mouse navigation mode, a middle-button press begins a camera drag.
+   * Capturing the pointer keeps the orbit/pan tracking even when the cursor
+   * leaves the canvas, and `preventDefault` stops Chrome's middle-click
+   * autoscroll from hijacking the gesture.
+   */
+  onpointerdown(e: PointerEvent) {
+    if (this.navigationMode === NavigationMode.Mouse && e.button === MIDDLE_BUTTON) {
+      e.preventDefault();
+      this._canvas?.setPointerCapture(e.pointerId);
+    }
+  }
+
+  onpointerup(e: PointerEvent) {
+    if (this._canvas?.hasPointerCapture(e.pointerId)) {
+      this._canvas.releasePointerCapture(e.pointerId);
+    }
   }
 
   onwheel(e: WheelEvent) {
@@ -152,6 +190,11 @@ export class PaperClient
   }
 
   onmousedown(e: MouseEvent) {
+    // Chrome starts its middle-click autoscroll on mousedown, so suppress it
+    // here (pointerdown's preventDefault does not reliably stop it).
+    if (this.navigationMode === NavigationMode.Mouse && e.button === MIDDLE_BUTTON) {
+      e.preventDefault();
+    }
     this.handle_mouse_button(e.button, PressedState.Pressed);
   }
 

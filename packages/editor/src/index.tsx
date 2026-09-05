@@ -8,6 +8,7 @@ import MainControls from "./components/MainControls";
 import TextStyleMenu from "./components/TextStyleMenu";
 import { EditorProvider } from "./contexts/EditorContext";
 import { EngineProvider } from "./contexts/EngineContext";
+import { NavigationProvider } from "./contexts/navigation";
 import { ThemeProvider } from "./contexts/theme";
 
 export function Engine() {
@@ -17,17 +18,19 @@ export function Engine() {
     <QueryClientProvider client={client}>
       <ThemeProvider defaultTheme="dark">
         <EngineProvider>
-          <EditorProvider>
-            <section className="size-full border rounded-lg overflow-hidden">
-              <Viewport />
-              <div className="absolute inset-0 p-4 grid pointer-events-none *:pointer-events-auto">
-                <MainControls />
-              </div>
-              <HelpButton />
-              <BoundsPanel />
-              <TextStyleMenu />
-            </section>
-          </EditorProvider>
+          <NavigationProvider>
+            <EditorProvider>
+              <section className="size-full border rounded-lg overflow-hidden">
+                <Viewport />
+                <div className="absolute inset-0 p-4 grid pointer-events-none *:pointer-events-auto">
+                  <MainControls />
+                </div>
+                <HelpButton />
+                <BoundsPanel />
+                <TextStyleMenu />
+              </section>
+            </EditorProvider>
+          </NavigationProvider>
         </EngineProvider>
       </ThemeProvider>
     </QueryClientProvider>

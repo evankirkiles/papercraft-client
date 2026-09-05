@@ -25,12 +25,10 @@ impl ViewportEventHandler for FoldingViewport {
                 _ => (),
             },
             UserEvent::MouseWheel { delta } => {
-                let mut state = ctx.state.borrow_mut();
-                if ctx.modifiers.shift_pressed() {
-                    self.camera.pan(delta);
-                } else if ctx.modifiers.super_pressed() {
-                    self.camera.dolly(delta.y * 0.5);
-                } else if ctx.modifiers.ctrl_pressed() {
+                // Ctrl+scroll tweens the fold in either navigation mode - it's a
+                // feature, not a camera move.
+                if ctx.modifiers.ctrl_pressed() {
+                    let mut state = ctx.state.borrow_mut();
                     let new_t = (editor_state.t + (delta.y * 0.01)).clamp(0.0, 1.0);
                     editor_state.t = new_t;
                     state.meshes.iter_mut().for_each(|(_, mesh)| {
@@ -41,6 +39,27 @@ impl ViewportEventHandler for FoldingViewport {
                         });
                     });
                     return Some(Ok(event::EventHandleSuccess::stop_propagation()));
+                }
+                match ctx.navigation_mode {
+                    // Blender-style: scroll only ever dollies.
+                    event::NavigationMode::Mouse => self.camera.dolly(delta.y * 0.5),
+                    event::NavigationMode::Trackpad => {
+                        if ctx.modifiers.shift_pressed() {
+                            self.camera.pan(delta);
+                        } else if ctx.modifiers.super_pressed() {
+                            self.camera.dolly(delta.y * 0.5);
+                        } else {
+                            self.camera.orbit(delta);
+                        }
+                    }
+                }
+            }
+            // Mouse-mode middle-drag: Shift pans, otherwise orbits. The raw
+            // screen delta grabs the view (drag right -> content follows the
+            // cursor), matching Blender.
+            UserEvent::MouseDrag { delta, button: event::MouseButton::Middle } => {
+                if ctx.modifiers.shift_pressed() {
+                    self.camera.pan(delta);
                 } else {
                     self.camera.orbit(delta);
                 }

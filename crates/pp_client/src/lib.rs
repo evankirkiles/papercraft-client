@@ -749,9 +749,31 @@ impl App {
         &mut self,
         x: f32,
         y: f32,
+        buttons: u32,
     ) -> Result<event::ExternalEventHandleSuccess, event::ExternalEventHandleError> {
         let pos = cgmath::Point2::new(x, y);
         let curr_viewport = self.editor.viewport_at(pos * self.editor.layout.dpr);
+
+        // In mouse navigation mode, a move made with the middle button held is a
+        // camera drag rather than a hover: route the delta to the viewport and
+        // skip the enter/exit/hit-test path so orbiting never re-selects. The
+        // drag must stay within the viewport it began in, hence the same-
+        // viewport guard.
+        const MIDDLE_BUTTON_MASK: u32 = 0b100;
+        if self.event_context.navigation_mode == event::NavigationMode::Mouse
+            && buttons & MIDDLE_BUTTON_MASK != 0
+        {
+            if let (Some(prev), true) =
+                (self.event_context.last_mouse_pos, curr_viewport == self.editor.active_viewport)
+            {
+                let delta = cgmath::Point2::new(pos.x - prev.x, pos.y - prev.y);
+                self.event_context.last_mouse_pos = Some(pos);
+                return self.handle_event(&UserEvent::MouseDrag {
+                    delta,
+                    button: event::MouseButton::Middle,
+                });
+            }
+        }
 
         // If the user left an active viewport, notify the old viewport
         if let Some(active) = self.editor.active_viewport {
@@ -793,6 +815,12 @@ impl App {
 
     pub fn handle_modifiers_changed(&mut self, modifiers: u32) {
         self.event_context.modifiers = ModifierKeys::from_bits_truncate(modifiers);
+    }
+
+    /// Selects the pointer-to-camera scheme. See [`event::NavigationMode`].
+    /// Driven from JS, which owns the persisted (localStorage) preference.
+    pub fn set_navigation_mode(&mut self, mode: event::NavigationMode) {
+        self.event_context.navigation_mode = mode;
     }
 
     /// Handles named key input.
