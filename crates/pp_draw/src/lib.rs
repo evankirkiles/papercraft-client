@@ -274,12 +274,16 @@ impl<'window> Renderer<'window> {
         self.select.poll(&self.ctx);
     }
 
-    /// Updates the GPUContext for new dimensions
-    pub fn resize(&mut self, dimensions: &Dimensions<u32>) {
+    /// Updates the GPUContext for new dimensions. The editor's own layout must
+    /// already have been resized to match.
+    pub fn resize(&mut self, dimensions: &Dimensions<u32>, editor: &mut pp_editor::Editor) {
         if dimensions.width > 0 && dimensions.height > 0 {
             self.ctx.resize(dimensions);
             self.select.resize(&self.ctx);
             self.textures = RendererAttachmentTextures::create(&self.ctx);
+            // A selection query can arrive before the next frame, and WebGL
+            // rejects viewports which overflow the newly-sized textures
+            self.draw_cache.prepare_viewports(&self.ctx, editor);
         }
     }
 }

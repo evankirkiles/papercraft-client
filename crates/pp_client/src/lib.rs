@@ -303,11 +303,14 @@ impl App {
 
     /// Resizes the virtual dimensions of the canvas.
     pub fn resize(&mut self, width: f32, height: f32, dpr: f32) -> Result<(), JsError> {
-        let dimensions = Dimensions { width: width * dpr, height: height * dpr };
+        // Whole pixels, like the surface: at a fractional `dpr` the viewports would
+        // otherwise overhang it, which WebGL rejects
+        let dimensions =
+            Dimensions { width: (width * dpr).floor(), height: (height * dpr).floor() };
         let mut renderer = self.renderer.borrow_mut();
         let renderer = renderer.as_mut().ok_or(AppError::NoCanvasAttached)?;
-        renderer.resize(&dimensions.into());
         self.editor.resize(&dimensions, dpr);
+        renderer.resize(&dimensions.into(), &mut self.editor);
         // TODO: Remove this other PhysicalDimensions type
         self.event_context.surface_size = Dimensions { width, height };
         self.event_context.surface_dpi = dpr;
