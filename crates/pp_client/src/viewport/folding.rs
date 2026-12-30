@@ -11,9 +11,16 @@ impl ViewportEventHandler for FoldingViewport {
         ctx: &crate::EventContext,
         editor_state: &mut pp_editor::state::EditorState,
         ev: &crate::UserEvent,
-        _: &ViewportBounds,
+        bounds: &ViewportBounds,
     ) -> Option<Result<crate::event::EventHandleSuccess, crate::event::EventHandleError>> {
         use event::UserEvent;
+        // Anything but another step of the same Shift+middle-drag lets go of the
+        // point it was holding.
+        let is_pan_drag =
+            matches!(ev, UserEvent::MouseDrag { .. }) && ctx.modifiers.shift_pressed();
+        if !is_pan_drag {
+            self.end_pan_drag();
+        }
         match ev {
             UserEvent::KeyboardInput(event::KeyboardInputEvent::Down(key)) => match key {
                 keyboard::Key::Named(keyboard::NamedKey::Tab) => {
@@ -54,14 +61,18 @@ impl ViewportEventHandler for FoldingViewport {
                     }
                 }
             }
-            // Mouse-mode middle-drag: Shift pans, otherwise orbits. The raw
-            // screen delta grabs the view (drag right -> content follows the
-            // cursor), matching Blender.
-            UserEvent::MouseDrag { delta, button: event::MouseButton::Middle } => {
+            // Mouse-mode middle-drag: Shift pans, otherwise orbits, matching
+            // Blender. Panning holds the grabbed point under the cursor.
+            UserEvent::MouseDrag { from, to, button: event::MouseButton::Middle } => {
                 if ctx.modifiers.shift_pressed() {
-                    self.camera.pan(delta);
+                    self.pan_drag(
+                        &ctx.state.borrow(),
+                        bounds,
+                        *from * ctx.surface_dpi,
+                        *to * ctx.surface_dpi,
+                    );
                 } else {
-                    self.camera.orbit(delta);
+                    self.camera.orbit(&cgmath::Point2::new(to.x - from.x, to.y - from.y));
                 }
             }
             _ => {}

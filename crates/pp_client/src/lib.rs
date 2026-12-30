@@ -755,7 +755,7 @@ impl App {
         let curr_viewport = self.editor.viewport_at(pos * self.editor.layout.dpr);
 
         // In mouse navigation mode, a move made with the middle button held is a
-        // camera drag rather than a hover: route the delta to the viewport and
+        // camera drag rather than a hover: route the move to the viewport and
         // skip the enter/exit/hit-test path so orbiting never re-selects. The
         // drag must stay within the viewport it began in, hence the same-
         // viewport guard.
@@ -766,10 +766,10 @@ impl App {
             if let (Some(prev), true) =
                 (self.event_context.last_mouse_pos, curr_viewport == self.editor.active_viewport)
             {
-                let delta = cgmath::Point2::new(pos.x - prev.x, pos.y - prev.y);
                 self.event_context.last_mouse_pos = Some(pos);
                 return self.handle_event(&UserEvent::MouseDrag {
-                    delta,
+                    from: prev,
+                    to: pos,
                     button: event::MouseButton::Middle,
                 });
             }

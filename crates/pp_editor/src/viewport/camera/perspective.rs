@@ -134,11 +134,50 @@ impl PerspectiveCamera {
     /// orbit target, so a given screen-space drag covers the same apparent
     /// fraction of the view whether zoomed in close or dollied far out.
     pub fn pan(&mut self, delta: &cgmath::Point2<f32>) {
-        self.cancel_animation();
+        self.pan_scaled(delta, PERSP_SPEED_PAN * self.eye.distance(self.target));
+    }
+
+    /// Pans so that whatever sits `depth` in front of the camera moves across
+    /// the screen by exactly `delta_px`, i.e. stays under a dragging cursor.
+    /// `viewport_height` is in the same pixels as `delta_px`.
+    pub fn pan_grabbed(
+        &mut self,
+        delta_px: &cgmath::Point2<f32>,
+        depth: f32,
+        viewport_height: f32,
+    ) {
+        let world_per_px = 2.0 * depth * self.tan_half_fovy() / viewport_height.max(1.0);
+        self.pan_scaled(delta_px, world_per_px);
+    }
+
+    /// The ray from the eye through a point on the screen. It advances one unit
+    /// of view depth per multiple of its direction, so a distance along it can
+    /// be handed straight to [`Self::pan_grabbed`].
+    pub fn ray_through(
+        &self,
+        ndc: cgmath::Point2<f32>,
+        aspect: f32,
+    ) -> (cgmath::Point3<f32>, cgmath::Vector3<f32>) {
+        let (forward, right, up) = self.basis();
+        let tan_half_y = self.tan_half_fovy();
+        (self.eye, forward + right * (ndc.x * tan_half_y * aspect) + up * (ndc.y * tan_half_y))
+    }
+
+    /// The camera's `(forward, right, up)` unit vectors.
+    fn basis(&self) -> (cgmath::Vector3<f32>, cgmath::Vector3<f32>, cgmath::Vector3<f32>) {
         let forward = (self.target - self.eye).normalize();
         let right = forward.cross(cgmath::Vector3::unit_z()).normalize();
         let up = right.cross(forward).normalize();
-        let speed = PERSP_SPEED_PAN * self.eye.distance(self.target);
+        (forward, right, up)
+    }
+
+    fn tan_half_fovy(&self) -> f32 {
+        (self.fovy.to_radians() / 2.0).tan()
+    }
+
+    fn pan_scaled(&mut self, delta: &cgmath::Point2<f32>, speed: f32) {
+        self.cancel_animation();
+        let (_, right, up) = self.basis();
         let pan_delta = right * (delta.x * speed) + up * (-delta.y * speed);
         self.eye -= pan_delta;
         self.target -= pan_delta;
@@ -193,7 +232,7 @@ impl PerspectiveCamera {
         // `cgmath::perspective` takes a *vertical* fov, so the horizontal one
         // follows from the aspect ratio. A portrait viewport is bound by the
         // horizontal half-angle, a landscape one by the vertical.
-        let tan_half_y = (self.fovy.to_radians() / 2.0).tan();
+        let tan_half_y = self.tan_half_fovy();
         let tan_half_x = tan_half_y * aspect;
 
         // Rather than fitting the box's bounding sphere - which is very loose

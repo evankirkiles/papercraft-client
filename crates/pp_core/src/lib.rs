@@ -10,6 +10,7 @@ pub mod material;
 pub mod measures;
 pub mod mesh;
 pub mod print;
+pub mod raycast;
 pub mod select;
 
 pub use commands::*;

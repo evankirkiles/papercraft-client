@@ -65,10 +65,11 @@ pub(crate) enum UserEvent {
         delta: cgmath::Point2<f32>,
     },
     /// A pointer move made while a mouse button is held, in mouse navigation
-    /// mode. Carries the screen-space delta since the last move, not an
-    /// absolute position, since that is all the camera needs.
+    /// mode. Carries the cursor's previous and current positions in logical
+    /// pixels, like [`PointerEvent::Move`].
     MouseDrag {
-        delta: cgmath::Point2<f32>,
+        from: cgmath::Point2<f32>,
+        to: cgmath::Point2<f32>,
         button: MouseButton,
     },
 }

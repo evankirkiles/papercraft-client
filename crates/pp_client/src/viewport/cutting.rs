@@ -159,11 +159,9 @@ impl ViewportEventHandler for CuttingViewport {
                 }
             }
             // Mouse-mode middle-drag pans, with or without Shift: the 2D view is
-            // an orthographic top-down, so there is no orbit to distinguish. The
-            // raw screen delta grabs the view (drag right -> content follows the
-            // cursor).
-            UserEvent::MouseDrag { delta, button: event::MouseButton::Middle } => {
-                self.camera.pan(delta);
+            // an orthographic top-down, so there is no orbit to distinguish.
+            UserEvent::MouseDrag { from, to, button: event::MouseButton::Middle } => {
+                self.pan_drag(bounds, *from * ctx.surface_dpi, *to * ctx.surface_dpi);
             }
             _ => {}
         };

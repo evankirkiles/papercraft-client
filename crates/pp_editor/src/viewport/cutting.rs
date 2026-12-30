@@ -98,6 +98,19 @@ impl CuttingViewport {
         )
     }
 
+    /// Pans by a cursor drag, keeping the world point under the cursor pinned to
+    /// it. `from` and `to` are in physical pixels, matching [`Self::world_pos`].
+    pub fn pan_drag(
+        &mut self,
+        bounds: &ViewportBounds,
+        from: cgmath::Point2<f32>,
+        to: cgmath::Point2<f32>,
+    ) {
+        self.camera.cancel_animation();
+        self.camera.eye += self.world_pos(bounds, from) - self.world_pos(bounds, to);
+        self.camera.is_dirty = true;
+    }
+
     /// Zooms while keeping the world point under `cursor_px` (physical pixels
     /// within the canvas, matching [`Self::world_pos`]) pinned to the cursor, so
     /// scrolling zooms toward wherever the cursor sits rather than the center.
@@ -115,5 +128,24 @@ impl CuttingViewport {
         let after = self.world_pos(bounds, cursor_px);
         self.camera.eye += before - after;
         self.camera.is_dirty = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cgmath::{MetricSpace, Point2};
+    use pp_core::measures::Rect;
+
+    use super::*;
+
+    #[test]
+    fn a_pan_drag_keeps_the_grabbed_point_under_the_cursor() {
+        let area = Rect { x: 800.0, y: 40.0, width: 1000.0, height: 1400.0 };
+        let bounds = ViewportBounds { area, dpr: 2.0, is_dirty: false };
+        let mut vp = CuttingViewport::default();
+        let (from, to) = (Point2::new(900.0, 300.0), Point2::new(1350.0, 220.0));
+        let grabbed = vp.world_pos(&bounds, from);
+        vp.pan_drag(&bounds, from, to);
+        assert!(vp.world_pos(&bounds, to).distance(grabbed) < 1e-3);
     }
 }
