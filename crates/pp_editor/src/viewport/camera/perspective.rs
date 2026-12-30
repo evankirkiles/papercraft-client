@@ -78,9 +78,15 @@ const PERSP_MAX_DISTANCE: f32 = 12.0;
 /// Extra breathing room around the model's bounding sphere when computing
 /// how far away dollying out is allowed to go.
 const PERSP_FIT_MARGIN: f32 = 1.3;
-/// How much of the frame a framed selection should span, so it lands centered
-/// with plenty of its surroundings still in view rather than filling the view.
-const PERSP_FRAME_FILL: f32 = 0.5;
+/// How much of the frame a framed selection should span, on whichever of the
+/// two axes binds first.
+///
+/// Measured against the projected corners of an *axis-aligned* box, which for
+/// an oblique view is a good deal larger than the model's own silhouette - so
+/// the thing the user actually sees fills less of the frame than this number
+/// says. 0.75 leaves a comfortable margin in practice while still reading as
+/// framed rather than lost in the middle of the view.
+const PERSP_FRAME_FILL: f32 = 0.75;
 /// How close framing may put the eye to the selection. Selections with no
 /// extent (a single vertex) would otherwise frame to a distance of zero, which
 /// puts the target behind the near plane.
