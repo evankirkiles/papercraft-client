@@ -23,6 +23,7 @@ mod image;
 mod keyboard;
 mod print;
 mod store;
+mod testing;
 mod text;
 mod tool;
 mod viewport;

@@ -274,6 +274,11 @@ impl<'window> Renderer<'window> {
         self.select.poll(&self.ctx);
     }
 
+    /// Whether a selection query has yet to run its callback.
+    pub fn select_is_pending(&self) -> bool {
+        self.select.is_pending()
+    }
+
     /// Updates the GPUContext for new dimensions
     pub fn resize(&mut self, dimensions: &Dimensions<u32>) {
         if dimensions.width > 0 && dimensions.height > 0 {

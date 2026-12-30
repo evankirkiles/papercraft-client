@@ -1,5 +1,5 @@
 use pp_server::{store::FilesystemStore, Server};
-use std::{path::PathBuf, time::Duration};
+use std::{env, path::PathBuf, time::Duration};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -14,22 +14,23 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     // Create storage directory
-    let storage_path = PathBuf::from("./documents");
+    let storage_path = PathBuf::from(env::var("PP_DOCUMENTS").unwrap_or("./documents".into()));
     tokio::fs::create_dir_all(&storage_path).await?;
 
     // Create filesystem store
-    let store = FilesystemStore::new(storage_path);
+    let store = FilesystemStore::new(storage_path.clone());
 
     // Create server with 30-second persistence interval
     let server = Server::new(store, Duration::from_secs(30));
 
-    // Run server on localhost:8080
-    println!("Starting pp_server on http://localhost:8080");
-    println!("Documents will be saved to ./documents/");
-    println!("WebSocket endpoint: ws://localhost:8080/documents/:doc_id");
-    println!("Health check: http://localhost:8080/health");
+    // Port 0 picks a free port, hence reading the address back
+    let addr = env::var("PP_ADDR").unwrap_or("127.0.0.1:8080".into());
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let addr = listener.local_addr()?;
+    println!("listening on {addr}");
+    println!("Documents are read from {}", storage_path.display());
+    println!("WebSocket endpoint: ws://{addr}/documents/:doc_id");
+    println!("Health check: http://{addr}/health");
 
-    server.run("127.0.0.1:8080").await?;
-
-    Ok(())
+    server.serve(listener).await
 }

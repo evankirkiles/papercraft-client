@@ -388,6 +388,15 @@ impl SelectManager {
         }
     }
 
+    /// Whether a query is still in flight or has callbacks waiting to run.
+    pub(super) fn is_pending(&self) -> bool {
+        !self.query_callbacks.is_empty()
+            || matches!(
+                *self.query_state.borrow(),
+                SelectManagerQueryState::QueryingGPU(_) | SelectManagerQueryState::MappingToCPU(_)
+            )
+    }
+
     /// Discards any cached select buffer, forcing the next query to re-render
     /// rather than reuse the mapped results. Needed whenever something the
     /// buffer depends on changes underneath it, e.g. the selection mask.
