@@ -81,9 +81,11 @@ struct VertexInput {
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
-    // Screen-space distance along the segment from v0, in pixels. Interpolated
-    // linearly so the dash phase doesn't get perspective-warped.
-    @location(0) @interpolate(linear) dash_t: f32,
+    // Screen-space distance along the segment from v0, in pixels, premultiplied
+    // by clip `w` (x), and `w` itself (y). Dividing the two in the fragment stage
+    // cancels the perspective correction, so the dash phase doesn't get warped.
+    // `@interpolate(linear)` would do this for us, but WebGL2 doesn't support it.
+    @location(0) dash_t_w: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) @interpolate(flat) select_idx: vec4<u32>,
     @location(3) @interpolate(flat) edge_flags: u32,
@@ -165,7 +167,7 @@ fn _vs_clip_pos(in: VertexInput, _out: VertexOutput, size: f32) -> VertexOutput 
     // Carry the screen-space run of the line so `fs_fold` can stipple it. Inert
     // for every other fragment stage.
     out.seg_len = length(basis_x);
-    out.dash_t = in.offset.x * out.seg_len;
+    out.dash_t_w = vec2<f32>(in.offset.x * out.seg_len, 1.0) * out.clip_position.w;
     out.edge_flags = in.flags;
 
     // Move thick lines offscreen if not cut or boundary
@@ -330,7 +332,8 @@ fn _fold_visible(flags: u32, t: f32, seg_len: f32) -> bool {
 // [FS.6] Fold-annotated rendering, for the piece / cutting view
 @fragment
 fn fs_fold(in: VertexOutput) -> @location(0) vec4<f32> {
-    if (!_fold_visible(in.edge_flags, in.dash_t, in.seg_len)) { discard; }
+    let dash_t = in.dash_t_w.x / in.dash_t_w.y;
+    if (!_fold_visible(in.edge_flags, dash_t, in.seg_len)) { discard; }
     var color = in.color;
     // Selection highlights are the one thing here that isn't an instruction to
     // the person holding the knife, so they keep their own color.

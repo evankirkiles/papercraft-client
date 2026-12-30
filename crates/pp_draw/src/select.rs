@@ -2,7 +2,7 @@ use bitflags::bitflags;
 use cgmath::Point2;
 use pp_core::measures::Rect;
 use std::fmt::Debug;
-use std::{cell::RefCell, iter, ops::Deref, rc::Rc};
+use std::{cell::RefCell, iter, rc::Rc};
 
 use crate::cache;
 use crate::cache::viewport::BindableViewport;
@@ -134,14 +134,12 @@ pub enum SelectionQueryError {
 /// Represents whether a selection query is currently being processed.
 #[derive(Debug, Clone)]
 enum SelectManagerQueryState {
-    /// No selection query has been performed, and the CPU-side buffer is unmapped
-    Unmapped,
-    /// A selection query was submitted to the GPU, but is not yet ready
-    QueryingGPU(SelectionQueryArea),
-    /// The query from the GPU is ready, but the CPU-side buffer is not yet mapped
-    MappingToCPU(SelectionQueryArea),
-    /// The CPU-side buffer is mapped
-    Mapped(SelectionQueryResult),
+    /// There are no results to reuse, and the select buffer is free
+    Empty,
+    /// A selection query was submitted to the GPU and is being read back
+    InFlight(SelectionQueryArea),
+    /// The results of the last query, already copied out of the select buffer
+    Ready(SelectionQueryResult),
 }
 
 pub type SelectionCallback = dyn Fn(&SelectionQueryArea, &SelectionQueryResult);
@@ -151,11 +149,10 @@ pub(super) struct SelectManager {
     /// The GPU textures the select engine renders into
     textures: SelectManagerAttachmentTextures,
 
-    // The below variables are Rc/RefCell'ed because we need to pass them into
-    // a 'static asynchronous callback for wgpu::Buffer's `map_async` function
     /// The GPU buffer the texture is copied into, later maps to a CPU buffer
-    select_buf: Rc<RefCell<wgpu::Buffer>>,
-    /// The state of reading back from the buffer
+    select_buf: wgpu::Buffer,
+    /// The state of reading back from the buffer. Rc/RefCell'ed because the
+    /// 'static callback of `map_async` writes the results into it.
     query_state: Rc<RefCell<SelectManagerQueryState>>,
     /// Callbacks to execute once the selection query completes
     query_callbacks: Vec<(SelectionQueryArea, Box<SelectionCallback>)>,
@@ -179,8 +176,8 @@ impl SelectManager {
         Self {
             select_engine: SelectEngine::new(ctx),
             textures,
-            select_buf: Rc::new(RefCell::new(select_buf)),
-            query_state: Rc::new(RefCell::new(SelectManagerQueryState::Unmapped)),
+            select_buf,
+            query_state: Rc::new(RefCell::new(SelectManagerQueryState::Empty)),
             query_callbacks: Vec::new(),
         }
     }
@@ -208,31 +205,26 @@ impl SelectManager {
         }
         let query_state = self.query_state.borrow().clone();
         match query_state.clone() {
-            // If select buffer is unmapped, we're free to use it
-            SelectManagerQueryState::Unmapped => {}
+            // If there is nothing in the select buffer, we're free to use it
+            SelectManagerQueryState::Empty => {}
             // If the select buffer has already been queried, we can try to queue
             // the callback up for execution if it's within the area. Otherwise,
             // we can't really do anything, so Error out.
-            SelectManagerQueryState::QueryingGPU(curr_area)
-            | SelectManagerQueryState::MappingToCPU(curr_area) => {
+            SelectManagerQueryState::InFlight(curr_area) => {
                 if curr_area.contains(&area) {
                     self.query_callbacks.push((area, callback));
                     return Ok(());
                 }
                 return Err(SelectionQueryError::QueryInFlight);
             }
-            // If select buffer is mapped, check if it already contains our results.
-            // If yes, we can just re-use the mapped region of the buffer and not
-            // have to take the hit of another GPU query.
-            // TODO: Proper mapped buffer invalidation on scene change
-            SelectManagerQueryState::Mapped(SelectionQueryResult { area: curr_area, .. }) => {
+            // If the last results already cover this area, we can just re-use them
+            // and not have to take the hit of another GPU query.
+            SelectManagerQueryState::Ready(SelectionQueryResult { area: curr_area, .. }) => {
                 if curr_area.contains(&area) {
                     // "Poll" synchronously to immediately execute the callback
                     self.query_callbacks.push((area, callback));
                     self.poll(ctx);
                     return Ok(());
-                } else {
-                    self.select_buf.borrow().unmap();
                 }
             }
         };
@@ -303,7 +295,7 @@ impl SelectManager {
                 mip_level: 0,
             },
             wgpu::TexelCopyBufferInfo {
-                buffer: &self.select_buf.borrow(),
+                buffer: &self.select_buf,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: (rect.y * bytes_per_row + rect.x * block_size).into(),
                     bytes_per_row: Some(bytes_per_row),
@@ -313,108 +305,94 @@ impl SelectManager {
             wgpu::Extent3d { width: rect.width, height: rect.height, depth_or_array_layers: 1 },
         );
 
-        // Submit all commands and track the SubmissionIndex for completion
+        // Mapping is queued behind the submission, so it resolves once the copy
+        // is done.
         ctx.queue.submit(iter::once(encoder.finish()));
-        self.query_state.replace(SelectManagerQueryState::QueryingGPU(area));
+        self.query_state.replace(SelectManagerQueryState::InFlight(area));
+        self.read_back(area);
         Ok(())
     }
 
-    /// Checks if there is a mapped query waiting to be picked up from the buffer.
-    /// If there is, this function transitions it into the `Mapped` sink state
-    /// and performs any select action encoded within it.
+    /// Requests the select buffer be mapped into the CPU, moving to `Ready` with
+    /// the pixels in `area` once it is.
+    fn read_back(&self, area: SelectionQueryArea) {
+        let tex_width = self.textures.idx.texture.width();
+        let tex_block_size = self.textures.block_size;
+        // The callback owns the buffer and state it was started with. `resize`
+        // swaps both out, so a late callback can't touch their replacements.
+        let query_state = self.query_state.clone();
+        let select_buf = self.select_buf.clone();
+        self.select_buf.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+            if result.is_err() {
+                query_state.replace(SelectManagerQueryState::Empty);
+                return;
+            }
+            // On successful CPU-side mapping, calculate the final pixel data
+            let start_idx = (area.rect.y * tex_width + area.rect.x) * tex_block_size;
+            // The last pixel of interest sits on the rect's *final* row, not one
+            // row past it - going a full row further runs off the end of the
+            // buffer whenever the rect reaches the bottom of the texture.
+            let end_idx =
+                ((area.rect.y + area.rect.height - 1) * tex_width + area.rect.x + area.rect.width)
+                    * tex_block_size;
+            let pixels: Vec<_> = select_buf
+                .slice((start_idx as u64)..(end_idx as u64))
+                .get_mapped_range()
+                .chunks_exact(tex_block_size as usize)
+                .zip(0u32..)
+                .filter_map(move |(chunk, i)| {
+                    let pixel_idx = start_idx / tex_block_size + i;
+                    let pos = Point2 { x: pixel_idx % tex_width, y: pixel_idx / tex_width };
+                    let pixel_data = bytemuck::from_bytes::<PixelData>(chunk);
+                    // Mesh indices are offset by 1 for valid elements
+                    (pixel_data.mesh_id != 0 && area.rect.contains(&pos))
+                        .then_some((Point2 { x: pos.x as f32, y: pos.y as f32 }, *pixel_data))
+                })
+                .collect();
+            select_buf.unmap();
+            query_state
+                .replace(SelectManagerQueryState::Ready(SelectionQueryResult { area, pixels }));
+        });
+    }
+
+    /// Runs the callbacks of any query whose results have arrived.
     pub(super) fn poll(&mut self, ctx: &gpu::Context) {
-        // Borrow some RcRefCell values we're going to need to pass to a 'static `map_async` callback
-        let query_state = self.query_state.borrow();
-        let curr_state = query_state.clone();
-        drop(query_state);
-        match curr_state {
-            // If the query is ready and we have callbacks which haven't run,
-            // run them and clear out the rest of the callbacks.
-            SelectManagerQueryState::Mapped(result) => {
-                if !self.query_callbacks.is_empty() {
-                    self.query_callbacks
-                        .drain(..)
-                        .for_each(|(area, callback)| callback(&area, &result));
-                }
+        // Gives WebGL the chance to run the `map_async` callback. WebGPU runs it
+        // from the browser's own event loop.
+        if matches!(*self.query_state.borrow(), SelectManagerQueryState::InFlight(_)) {
+            let _ = ctx.device.poll(wgpu::MaintainBase::Poll);
+        }
+        if self.query_callbacks.is_empty() {
+            return;
+        }
+        match &*self.query_state.borrow() {
+            SelectManagerQueryState::Ready(result) => {
+                self.query_callbacks.drain(..).for_each(|(area, callback)| callback(&area, result))
             }
-            // If a selection query submission is in-flight, wait for the queue
-            // of submissions to be empty ( indicating it completed ). Once that
-            // happens, request the buffer be mapped into the CPU.
-            SelectManagerQueryState::QueryingGPU(area) => {
-                if ctx.device.poll(wgpu::MaintainBase::Poll).is_ok_and(|f| f.is_queue_empty()) {
-                    self.query_state.replace(SelectManagerQueryState::MappingToCPU(area));
-                    let tex_width = self.textures.idx.texture.width();
-                    let tex_block_size = self.textures.block_size;
-                    let query_state = self.query_state.clone();
-                    let select_buf = self.select_buf.clone();
-                    self.select_buf.borrow().slice(..).map_async(wgpu::MapMode::Read, move |_| {
-                        // On successful CPU-side mapping, calculate the final pixel data
-                        let start_idx = (area.rect.y * tex_width + area.rect.x) * tex_block_size;
-                        // The last pixel of interest sits on the rect's *final*
-                        // row, not one row past it - going a full row further
-                        // runs off the end of the buffer whenever the rect
-                        // reaches the bottom of the texture.
-                        let end_idx = ((area.rect.y + area.rect.height - 1) * tex_width
-                            + area.rect.x
-                            + area.rect.width)
-                            * tex_block_size;
-                        let pixels: Vec<_> = select_buf
-                            .borrow()
-                            .slice((start_idx as u64)..(end_idx as u64))
-                            .get_mapped_range()
-                            .chunks_exact(tex_block_size as usize)
-                            .zip(0u32..)
-                            .filter_map(move |(chunk, i)| {
-                                let pixel_idx = start_idx / tex_block_size + i;
-                                let pos =
-                                    Point2 { x: pixel_idx % tex_width, y: pixel_idx / tex_width };
-                                let pixel_data = bytemuck::from_bytes::<PixelData>(chunk);
-                                // Mesh indices are offset by 1 for valid elements
-                                (pixel_data.mesh_id != 0 && area.rect.contains(&pos)).then_some((
-                                    Point2 { x: pos.x as f32, y: pos.y as f32 },
-                                    *pixel_data,
-                                ))
-                            })
-                            .collect();
-                        query_state.replace(SelectManagerQueryState::Mapped(
-                            SelectionQueryResult { area, pixels },
-                        ));
-                    });
-                }
-            }
-            // If we're not expecting anything from the GPU or are waiting
-            // on our CPU-side buffer to be mapped, just return.
-            _ => {}
+            // The readback failed, so these have no results coming
+            SelectManagerQueryState::Empty => self.query_callbacks.clear(),
+            SelectManagerQueryState::InFlight(_) => {}
         }
     }
 
-    /// Discards any cached select buffer, forcing the next query to re-render
-    /// rather than reuse the mapped results. Needed whenever something the
-    /// buffer depends on changes underneath it, e.g. the selection mask.
+    /// Discards any cached results, forcing the next query to re-render rather
+    /// than reuse them. Needed whenever something the buffer depends on changes
+    /// underneath it, e.g. the selection mask.
     pub(super) fn invalidate(&mut self) {
-        if matches!(*self.query_state.borrow(), SelectManagerQueryState::Mapped(_)) {
-            self.select_buf.borrow().unmap();
-            self.query_state.replace(SelectManagerQueryState::Unmapped);
+        let mut query_state = self.query_state.borrow_mut();
+        if matches!(*query_state, SelectManagerQueryState::Ready(_)) {
+            *query_state = SelectManagerQueryState::Empty;
         }
     }
 
     /// Updates the GPUContext for new dimensions
     pub(super) fn resize(&mut self, ctx: &gpu::Context) {
-        // Block until any in-flight selection queries have been processed, as
-        // they expect a corresponding buffer to map into (which we are recreating)
-        match self.query_state.borrow().deref() {
-            SelectManagerQueryState::Unmapped => {}
-            SelectManagerQueryState::QueryingGPU(_) | SelectManagerQueryState::MappingToCPU(_) => {
-                while !ctx.device.poll(wgpu::MaintainBase::Wait).is_ok_and(|f| f.is_queue_empty()) {
-                }
-            }
-            SelectManagerQueryState::Mapped(_) => {
-                self.select_buf.borrow().unmap();
-            }
-        }
-        self.query_state.replace(SelectManagerQueryState::Unmapped);
+        // Abandon any in-flight query: what it was pointing at has moved. We
+        // can't wait for it, as only the browser's event loop can finish it.
+        self.query_state = Rc::new(RefCell::new(SelectManagerQueryState::Empty));
+        self.query_callbacks.clear();
         self.textures = SelectManagerAttachmentTextures::create(ctx);
-        self.select_buf.replace(self.textures.get_buf(ctx));
+        self.select_buf = self.textures.get_buf(ctx);
     }
 }
 
