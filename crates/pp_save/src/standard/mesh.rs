@@ -306,6 +306,12 @@ pub fn load_mesh(
         }
     }
 
+    // A glTF is free to omit its NORMAL accessor, and one written by this
+    // editor from a PDO carries only replicated face normals. Either way there
+    // is no smoothing in the file to honour, so derive it. A glTF that does
+    // carry real per-corner normals keeps them.
+    pp_mesh.recalculate_loop_normals();
+
     // Now we have our base geometry loaded in. It's time to load in all the cuts
     // and pieces contained in the mesh.
     let Some(extras) = mesh

@@ -108,6 +108,12 @@ pub fn import(doc: &Document, opts: &ImportOptions) -> Result<(State, ImportRepo
             }
         }
 
+        // Every corner above was shaded off its own triangle, which is the
+        // absence of smoothing rather than a decision to shade flat - a PDO has
+        // no normals to carry. Derive real ones so the 3D preview shows the
+        // animal the papercraft stands for and not its facets.
+        mesh.recalculate_loop_normals();
+
         // Cut edges: a PDO edge that joins two faces but does not keep them
         // connected in the unfold is exactly a cut.
         for edge in &object.edges {

@@ -251,6 +251,7 @@ impl PrintTarget {
             stroke_scale: dpi / PRINT_STROKE_REFERENCE_DPI,
             selection: false,
             ink: Some(PRINT_INK),
+            shading: false,
         };
         Ok(Self {
             size,

@@ -51,11 +51,18 @@ pub struct ThemeOverrides {
     /// what tells it apart from a fold, and washing it out would cost more than
     /// the softer look gains.
     pub ink: Option<HexColor>,
+    /// Whether the surface is lit at all, or drawn as flat unshaded texture.
+    ///
+    /// On for both viewports, where shading is what makes a folded model read
+    /// as a solid. Off for print: the shading is a way of *looking* at the
+    /// model, not ink, and darkening a face on the page would waste toner
+    /// reproducing a light source that isn't there.
+    pub shading: bool,
 }
 
 impl Default for ThemeOverrides {
     fn default() -> Self {
-        Self { stroke_scale: 1.0, selection: true, ink: None }
+        Self { stroke_scale: 1.0, selection: true, ink: None, shading: true }
     }
 }
 
@@ -83,8 +90,13 @@ pub struct ThemeSizesUniform {
     /// Read as a boolean by `flap_overink.wgsl`; every other shader ignores it.
     /// Not a [`ThemeOverrides`] field - print bleeds tabs iff the user asked it to.
     overink: f32,
-    /// Pads the struct out to the 16-byte alignment `ThemeColorsUniform` needs.
-    _pad: [f32; 1],
+    /// [`ThemeOverrides::shading`], as a boolean. Read by `surface.wgsl`; every
+    /// other shader ignores it.
+    ///
+    /// This sits where the struct's alignment padding used to, so the offset of
+    /// `ThemeColorsUniform` is unchanged and the shaders that declare a shorter
+    /// `ThemeSizes` still read their colors from the right place.
+    shading: f32,
 }
 
 impl ThemeSizesUniform {
@@ -98,7 +110,7 @@ impl ThemeSizesUniform {
             stroke_scale: k,
             selection: if overrides.selection { 1.0 } else { 0.0 },
             overink: if value.overink { 1.0 } else { 0.0 },
-            _pad: [0.0; 1],
+            shading: if overrides.shading { 1.0 } else { 0.0 },
         }
     }
 }

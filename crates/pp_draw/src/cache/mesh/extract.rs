@@ -164,9 +164,27 @@ pub mod vbo {
         vbo.update(ctx, data.as_slice());
     }
 
-    /// Reloads the vertex normals VBO from the mesh's data
+    /// Reloads the piece vertex normals VBO from the mesh's data, rotated by
+    /// each face's unfold the same way [`piece_pos`] translates its positions.
+    ///
+    /// The normal has to follow the unfold or the shading contradicts the
+    /// geometry: at `t == 1` every face lies flat and faces the cutting
+    /// camera, so a normal left in its folded orientation would band the sheet
+    /// by how the model *used* to be creased. Transformed, `N` converges on the
+    /// view direction and the shading term flattens out to 1, which is what
+    /// keeps the screen matching the (unshaded) printout.
     pub fn piece_vnor(ctx: &gpu::Context, mesh: &pp_core::mesh::Mesh, vbo: &mut gpu::VertBuf) {
-        let data: Vec<_> = mesh.iter_piece_loops().map(|l| _vnor(mesh, l)).collect();
+        let data: Vec<_> = mesh
+            .iter_pieces()
+            .flat_map(|f_id| mesh.iter_piece_faces_unfolded(*f_id))
+            .flat_map(|item| {
+                mesh.iter_face_loops(item.f).map(move |l| {
+                    Into::<[f32; 3]>::into(
+                        item.affine.transform_vector(cgmath::Vector3::from(_vnor(mesh, l))),
+                    )
+                })
+            })
+            .collect();
         vbo.update(ctx, data.as_slice());
     }
 

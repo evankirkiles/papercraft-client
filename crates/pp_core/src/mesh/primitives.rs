@@ -9,6 +9,7 @@ impl Mesh {
             mesh.add_vertex([1.0, 1.0, 0.0]),
         ];
         mesh.add_face(&[v[0], v[1], v[2]], &FaceDescriptor::default());
+        mesh.recalculate_loop_normals();
         mesh
     }
 
@@ -42,6 +43,7 @@ impl Mesh {
         // Right
         mesh.add_face(&[v[1], v[5], v[6]], &FaceDescriptor::default());
         mesh.add_face(&[v[1], v[6], v[2]], &FaceDescriptor::default());
+        mesh.recalculate_loop_normals();
         mesh
     }
 }

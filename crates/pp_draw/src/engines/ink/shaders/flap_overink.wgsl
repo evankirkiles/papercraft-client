@@ -33,7 +33,10 @@ struct Viewport { position: vec2<f32>, dimensions: vec2<f32> };
 struct Camera { view_proj: mat4x4<f32>, eye: vec4<f32> };
 @group(1) @binding(0) var<uniform> viewport: Viewport;
 @group(1) @binding(1) var<uniform> camera: Camera;
-struct Piece { affine: mat4x4<f32>, depth_slot: f32 };
+// `depth_slot` breaks ties between coplanar pieces; `unwrapped` is the piece's
+// unfoldedness, 0 folded and 1 flat. Only `surface.wgsl` reads `unwrapped`; the
+// rest carry it to keep this struct matching `PieceUniform`.
+struct Piece { affine: mat4x4<f32>, depth_slot: f32, unwrapped: f32 };
 @group(2) @binding(0) var<uniform> piece: Piece;
 
 // Where this pipeline's geometry sits in the stack of coplanar geometry, as a

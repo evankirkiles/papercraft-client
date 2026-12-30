@@ -9,16 +9,27 @@ pub struct PieceUniform {
     /// This piece's position in `[0, 1)` within its depth class, breaking ties
     /// between coplanar pieces. See `engines::ink::DepthClass`.
     depth_slot: f32,
-    _pad: [f32; 3],
+    /// How far this piece has been unwrapped, `0` folded and `1` flat - that is
+    /// [`pp_core::mesh::piece::Piece::t`].
+    ///
+    /// `surface.wgsl` fades its shading out with it. A flat piece is paper, and
+    /// paper on a page has no form to light: the shading is there to describe
+    /// the folded model, so it belongs to the part of the tween that still has
+    /// one. It also keeps the cutting view matching the printout, which is
+    /// drawn unshaded outright.
+    unwrapped: f32,
+    _pad: [f32; 2],
 }
 
 impl PieceUniform {
     fn new(piece: &pp_core::mesh::piece::Piece, depth_slot: f32) -> Self {
-        Self { depth_slot, ..Self::from_matrix(piece.transform) }
+        Self { depth_slot, unwrapped: piece.t, ..Self::from_matrix(piece.transform) }
     }
 
+    /// The uniform for a whole mesh rather than one of its pieces. Nothing here
+    /// is unwrapped, so it shades as the solid it is.
     fn from_matrix(m: cgmath::Matrix4<f32>) -> Self {
-        Self { affine: m.into(), depth_slot: 0.0, _pad: [0.0; 3] }
+        Self { affine: m.into(), depth_slot: 0.0, unwrapped: 0.0, _pad: [0.0; 2] }
     }
 
     pub fn bind_group_layout_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -46,6 +57,10 @@ pub(crate) struct PieceGPU {
     /// even when the transform itself hasn't moved.
     depth_slot: f32,
 
+    /// Last-synced unwrappedness, tracked for the same reason: tweening a piece
+    /// open changes how it shades without necessarily dirtying its elements.
+    unwrapped: f32,
+
     /// The range of elements in this piece in non-material piecewise VBOs
     pub range: Range<u32>,
 }
@@ -68,6 +83,7 @@ impl PieceGPU {
             }),
             buf,
             depth_slot: f32::NAN,
+            unwrapped: f32::NAN,
             range: 0..0,
         }
     }
@@ -81,8 +97,9 @@ impl PieceGPU {
         piece: &pp_core::mesh::piece::Piece,
         depth_slot: f32,
     ) {
-        if piece.elem_dirty || self.depth_slot != depth_slot {
+        if piece.elem_dirty || self.depth_slot != depth_slot || self.unwrapped != piece.t {
             self.depth_slot = depth_slot;
+            self.unwrapped = piece.t;
             self.buf.update(ctx, &[PieceUniform::new(piece, depth_slot)])
         }
     }
