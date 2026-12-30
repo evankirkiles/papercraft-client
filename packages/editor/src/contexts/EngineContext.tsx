@@ -26,7 +26,7 @@ export function EngineProvider({ children }: PropsWithChildren) {
         }
         // Connect to multiplayer server (to move out of here, eventually)
         const URI = "ws://localhost:8080";
-        const config = new SyncConnectionConfig(URI, "Bulbasaur");
+        const config = new SyncConnectionConfig(URI, "Ekans-Letter");
         app.load_live(config);
         return app;
       }),
