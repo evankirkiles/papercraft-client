@@ -15,16 +15,16 @@ impl GridRectProgram {
                 layout: Some(&ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("overlay.grid_rect"),
                     bind_group_layouts: &[
-                        &ctx.shared.bind_group_layouts.settings,
-                        &ctx.shared.bind_group_layouts.viewport,
-                        &ctx.shared.bind_group_layouts.print_layout,
+                        Some(&ctx.shared.bind_group_layouts.settings),
+                        Some(&ctx.shared.bind_group_layouts.viewport),
+                        Some(&ctx.shared.bind_group_layouts.print_layout),
                     ],
-                    push_constant_ranges: &[],
+                    immediate_size: 0,
                 })),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: wgpu::VertexFormat::Float32x2.size(),
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &[wgpu::VertexAttribute {
@@ -32,7 +32,7 @@ impl GridRectProgram {
                             offset: 0,
                             shader_location: 0,
                         }],
-                    }],
+                    })],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -61,12 +61,12 @@ impl GridRectProgram {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: gpu::Texture::DEPTH_FORMAT,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState { slope_scale: 0.9, ..Default::default() },
                 }),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             }),
         }

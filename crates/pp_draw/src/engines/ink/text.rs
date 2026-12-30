@@ -33,7 +33,7 @@ impl TextProgram {
         let compilation_options = DepthClass::Image.compilation_options();
 
         let pipeline =
-            |label: &str, entry: &str, buffers: &[wgpu::VertexBufferLayout], vs: &str| {
+            |label: &str, entry: &str, buffers: &[Option<wgpu::VertexBufferLayout>], vs: &str| {
                 ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&ctx.shared.pipeline_layouts.placed_quad),
@@ -69,8 +69,8 @@ impl TextProgram {
                         // Translucent, like the image pass: writing depth would
                         // punch a hole in whatever the glyphs' transparent
                         // surroundings cover.
-                        depth_write_enabled: false,
-                        depth_compare: wgpu::CompareFunction::LessEqual,
+                        depth_write_enabled: Some(false),
+                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
                         stencil: wgpu::StencilState::default(),
                         bias: wgpu::DepthBiasState::default(),
                     }),
@@ -79,7 +79,7 @@ impl TextProgram {
                         mask: !0,
                         alpha_to_coverage_enabled: false,
                     },
-                    multiview: None,
+                    multiview_mask: None,
                     cache: None,
                 })
             };
@@ -88,10 +88,10 @@ impl TextProgram {
             glyphs: pipeline(
                 "ink.text.glyphs",
                 "fs_glyph",
-                &[unit_quad.clone(), GlyphInstance::LAYOUT],
+                &[Some(unit_quad.clone()), Some(GlyphInstance::LAYOUT)],
                 "vs_glyph",
             ),
-            frame: pipeline("ink.text.frame", "fs_frame", &[unit_quad], "vs_box"),
+            frame: pipeline("ink.text.frame", "fs_frame", &[Some(unit_quad)], "vs_box"),
         }
     }
 

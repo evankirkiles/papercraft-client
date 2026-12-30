@@ -23,7 +23,7 @@ impl ImageProgram {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: wgpu::VertexFormat::Float32x2.size(),
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &[wgpu::VertexAttribute {
@@ -31,7 +31,7 @@ impl ImageProgram {
                             offset: 0,
                             shader_location: 0,
                         }],
-                    }],
+                    })],
                     compilation_options: DepthClass::Image.compilation_options(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -60,8 +60,8 @@ impl ImageProgram {
                     // Translucent, so the pieces underneath have to survive:
                     // writing depth here would punch a hole in whatever the
                     // image's transparent margins cover.
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -70,7 +70,7 @@ impl ImageProgram {
                     mask: !0,
                     alpha_to_coverage_enabled: false,
                 },
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             }),
         }

@@ -92,12 +92,12 @@ impl std::fmt::Display for PrintError {
 enum PageState {
     /// Nothing submitted; the readback buffer is free.
     Idle,
-    /// Draw calls are in flight on the GPU.
+    /// The page is in flight on the GPU, on its way to being mapped.
     Rendering,
-    /// The copy landed and the buffer is being mapped into CPU memory.
-    Mapping,
     /// The buffer is mapped and its pixels are ready to read.
     Mapped,
+    /// The buffer couldn't be mapped, so the page is never coming.
+    Failed,
 }
 
 /// The result of polling an in-flight page render.
@@ -134,8 +134,8 @@ pub struct PrintTarget {
     /// Whether the color texture's bytes are laid out BGRA rather than RGBA.
     is_bgra: bool,
 
-    // Rc/RefCell'd because `map_async` takes a 'static callback.
-    readback: Rc<RefCell<wgpu::Buffer>>,
+    readback: wgpu::Buffer,
+    /// Rc/RefCell'd because `map_async` takes a 'static callback.
     state: Rc<RefCell<PageState>>,
 
     /// Pipelines built at [`PRINT_SAMPLE_COUNT`], since the on-screen ones bake
@@ -188,6 +188,7 @@ impl PrintTarget {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[ctx.view_format],
+            texture_binding_view_dimension: None,
         });
         // The pipelines' color target is `ctx.view_format`, which on the WebGPU
         // path is the sRGB view of a non-sRGB texture - so shaders write linear
@@ -210,6 +211,7 @@ impl PrintTarget {
                 format: gpu::Texture::DEPTH_FORMAT,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
         );
 
@@ -262,7 +264,7 @@ impl PrintTarget {
                 format,
                 wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
             ),
-            readback: Rc::new(RefCell::new(readback)),
+            readback,
             state: Rc::new(RefCell::new(PageState::Idle)),
             engine_ink: InkEngine::new(ctx, PRINT_SAMPLE_COUNT),
             settings: SettingsGPU::new_with_overrides(ctx, theme, &overrides),
@@ -295,6 +297,7 @@ impl<'window> Renderer<'window> {
                 label: Some("print"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &target.color.view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         // Transparent, so only the pieces themselves carry any
@@ -313,6 +316,7 @@ impl<'window> Renderer<'window> {
                 }),
                 occlusion_query_set: None,
                 timestamp_writes: None,
+                multiview_mask: None,
             });
             // Confine rasterization to the page, leaving the row-alignment pad
             // on the right untouched.
@@ -346,7 +350,7 @@ impl<'window> Renderer<'window> {
                 mip_level: 0,
             },
             wgpu::TexelCopyBufferInfo {
-                buffer: &target.readback.borrow(),
+                buffer: &target.readback,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(target.padded_width * block_size),
@@ -361,6 +365,12 @@ impl<'window> Renderer<'window> {
         );
         ctx.queue.submit(iter::once(encoder.finish()));
         target.state.replace(PageState::Rendering);
+        // Mapping is queued behind the submission, so it resolves once the copy
+        // is done.
+        let state = target.state.clone();
+        target.readback.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+            state.replace(if result.is_ok() { PageState::Mapped } else { PageState::Failed });
+        });
     }
 
     /// Advances the in-flight page render, yielding its PNG once it lands.
@@ -369,38 +379,30 @@ impl<'window> Renderer<'window> {
     /// that can complete a buffer mapping is the browser's event loop, so this
     /// is expected to be called once a frame.
     pub fn print_poll(&mut self, target: &mut PrintTarget) -> PrintPoll {
+        if *target.state.borrow() == PageState::Rendering {
+            // Gives WebGL the chance to run the `map_async` callback. WebGPU runs
+            // it from the browser's own event loop.
+            let _ = self.ctx.device.poll(wgpu::PollType::Poll);
+        }
         let state = *target.state.borrow();
         match state {
             PageState::Idle => PrintPoll::Idle,
-            PageState::Rendering => {
-                if self.ctx.device.poll(wgpu::MaintainBase::Poll).is_ok_and(|f| f.is_queue_empty())
-                {
-                    target.state.replace(PageState::Mapping);
-                    let state = target.state.clone();
-                    target.readback.borrow().slice(..).map_async(
-                        wgpu::MapMode::Read,
-                        move |result| {
-                            // A failed mapping leaves the state at Mapping; the
-                            // caller times out rather than hanging on a buffer
-                            // that will never arrive.
-                            if result.is_ok() {
-                                state.replace(PageState::Mapped);
-                            }
-                        },
-                    );
-                }
-                PrintPoll::Pending
-            }
-            PageState::Mapping => PrintPoll::Pending,
+            PageState::Rendering => PrintPoll::Pending,
             PageState::Mapped => {
-                let rgb = {
-                    let readback = target.readback.borrow();
-                    let mapped = readback.slice(..).get_mapped_range();
-                    to_opaque_rgb(&mapped, target.size, target.padded_width, target.is_bgra)
-                };
-                target.readback.borrow().unmap();
+                let rgb = target
+                    .readback
+                    .get_mapped_range(..)
+                    .map_err(|_| PrintError::ReadbackFailed)
+                    .and_then(|mapped| {
+                        to_opaque_rgb(&mapped, target.size, target.padded_width, target.is_bgra)
+                    });
+                target.readback.unmap();
                 target.state.replace(PageState::Idle);
                 PrintPoll::Ready(rgb)
+            }
+            PageState::Failed => {
+                target.state.replace(PageState::Idle);
+                PrintPoll::Ready(Err(PrintError::ReadbackFailed))
             }
         }
     }

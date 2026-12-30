@@ -24,7 +24,7 @@ impl ImageProgram {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: wgpu::VertexFormat::Float32x2.size(),
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &[wgpu::VertexAttribute {
@@ -32,7 +32,7 @@ impl ImageProgram {
                             offset: 0,
                             shader_location: 0,
                         }],
-                    }],
+                    })],
                     compilation_options: DepthClass::Image.compilation_options(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -56,8 +56,8 @@ impl ImageProgram {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: gpu::Texture::DEPTH_FORMAT,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -66,7 +66,7 @@ impl ImageProgram {
                     mask: !0,
                     alpha_to_coverage_enabled: false,
                 },
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             }),
         }

@@ -57,8 +57,8 @@ impl FlapOverinkProgram {
                     // overlap, but writes nothing: it is translucent, and letting
                     // it occlude would depend on the order the tabs happen to be
                     // drawn in.
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::Less,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -67,7 +67,7 @@ impl FlapOverinkProgram {
                     mask: !0,
                     alpha_to_coverage_enabled: false,
                 },
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             }),
         }

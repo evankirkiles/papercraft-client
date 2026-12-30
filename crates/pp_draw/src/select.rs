@@ -241,6 +241,7 @@ impl SelectManager {
                 label: Some("select"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &self.textures.idx.view,
+                    depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -257,6 +258,7 @@ impl SelectManager {
                 }),
                 occlusion_query_set: None,
                 timestamp_writes: None,
+                multiview_mask: None,
             });
             draw_cache.settings.bind(&mut render_pass);
             draw_cache.viewports.iter().for_each(|(_, viewport)| {
@@ -323,10 +325,6 @@ impl SelectManager {
         let query_state = self.query_state.clone();
         let select_buf = self.select_buf.clone();
         self.select_buf.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            if result.is_err() {
-                query_state.replace(SelectManagerQueryState::Empty);
-                return;
-            }
             // On successful CPU-side mapping, calculate the final pixel data
             let start_idx = (area.rect.y * tex_width + area.rect.x) * tex_block_size;
             // The last pixel of interest sits on the rect's *final* row, not one
@@ -335,9 +333,14 @@ impl SelectManager {
             let end_idx =
                 ((area.rect.y + area.rect.height - 1) * tex_width + area.rect.x + area.rect.width)
                     * tex_block_size;
-            let pixels: Vec<_> = select_buf
-                .slice((start_idx as u64)..(end_idx as u64))
-                .get_mapped_range()
+            let bytes = result.ok().and_then(|_| {
+                select_buf.get_mapped_range((start_idx as u64)..(end_idx as u64)).ok()
+            });
+            let Some(bytes) = bytes else {
+                query_state.replace(SelectManagerQueryState::Empty);
+                return;
+            };
+            let pixels: Vec<_> = bytes
                 .chunks_exact(tex_block_size as usize)
                 .zip(0u32..)
                 .filter_map(move |(chunk, i)| {
@@ -349,6 +352,8 @@ impl SelectManager {
                         .then_some((Point2 { x: pos.x as f32, y: pos.y as f32 }, *pixel_data))
                 })
                 .collect();
+            // Unmapping panics while any view of the buffer is alive
+            drop(bytes);
             select_buf.unmap();
             query_state
                 .replace(SelectManagerQueryState::Ready(SelectionQueryResult { area, pixels }));
@@ -360,7 +365,7 @@ impl SelectManager {
         // Gives WebGL the chance to run the `map_async` callback. WebGPU runs it
         // from the browser's own event loop.
         if matches!(*self.query_state.borrow(), SelectManagerQueryState::InFlight(_)) {
-            let _ = ctx.device.poll(wgpu::MaintainBase::Poll);
+            let _ = ctx.device.poll(wgpu::PollType::Poll);
         }
         if self.query_callbacks.is_empty() {
             return;
@@ -446,6 +451,7 @@ impl SelectManagerAttachmentTextures {
                     format: SELECT_TEX_FORMAT,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                     size,
                 },
             ),
@@ -459,6 +465,7 @@ impl SelectManagerAttachmentTextures {
                     format: gpu::Texture::DEPTH_FORMAT,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                     size,
                 },
             ),

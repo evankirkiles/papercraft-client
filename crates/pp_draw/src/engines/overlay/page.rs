@@ -17,12 +17,12 @@ impl PageProgram {
             module: &shader,
             entry_point: Some("vs_main"),
             buffers: &[
-                wgpu::VertexBufferLayout {
+                Some(wgpu::VertexBufferLayout {
                     step_mode: wgpu::VertexStepMode::Instance,
                     array_stride: std::mem::size_of::<PageVertexAttributes>() as u64,
                     attributes: &PageVertexAttributes::vertex_attributes(0),
-                },
-                wgpu::VertexBufferLayout {
+                }),
+                Some(wgpu::VertexBufferLayout {
                     array_stride: wgpu::VertexFormat::Float32x2.size(),
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &[wgpu::VertexAttribute {
@@ -30,7 +30,7 @@ impl PageProgram {
                         offset: 0,
                         shader_location: 1,
                     }],
-                },
+                }),
             ],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         };
@@ -47,11 +47,11 @@ impl PageProgram {
         let layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("page"),
             bind_group_layouts: &[
-                &ctx.shared.bind_group_layouts.settings,
-                &ctx.shared.bind_group_layouts.viewport,
-                &ctx.shared.bind_group_layouts.print_layout,
+                Some(&ctx.shared.bind_group_layouts.settings),
+                Some(&ctx.shared.bind_group_layouts.viewport),
+                Some(&ctx.shared.bind_group_layouts.print_layout),
             ],
-            push_constant_ranges: &[],
+            immediate_size: 0,
         });
         let descriptor = wgpu::RenderPipelineDescriptor {
             label: Some("page"),
@@ -74,12 +74,12 @@ impl PageProgram {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: gpu::Texture::DEPTH_FORMAT,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         };
 

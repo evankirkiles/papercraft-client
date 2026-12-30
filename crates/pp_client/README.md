@@ -7,9 +7,9 @@
 
 The controller mediates communication between the user, model, and the view
 layer. It directly listens for high-frequency commands (like mouse events
-executed on the canvas and redraw requests) with `winit`.
+executed on the canvas and redraw requests), forwarded from the DOM by the
+TypeScript wrapper in `ts/`.
 
-The `winit` event loop is further enhanced with the ability to take in user
-`commands` from the UI - actions which may modify state. If state is modified,
-`pp_client` sends back `events` to registered callbacks which allow external
+It also takes in user `commands` from the UI - actions which may modify state. If
+state is modified, `pp_client` sends back `events` to registered callbacks which allow external
 UI layers to react to state changes internal to `pp_core`.

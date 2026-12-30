@@ -109,6 +109,11 @@ export class PaperClient
     // Start the animation loop
     const onAnimationFrame: FrameRequestCallback = (dt) => {
       if (signal.aborted) return;
+      if (this.is_device_lost()) {
+        this.unattach();
+        void this.attach(canvas);
+        return;
+      }
       this.update(dt);
       this.draw(dt);
       requestAnimationFrame(onAnimationFrame);
@@ -122,7 +127,8 @@ export class PaperClient
    */
   unattach() {
     if (!this.abortController) return;
-    this.abortController?.abort();
+    this.abortController.abort();
+    this.abortController = undefined;
     super.unattach();
   }
 

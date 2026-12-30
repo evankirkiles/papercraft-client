@@ -2,6 +2,8 @@ use cache::{viewport::BindableViewport, DrawCache};
 use pp_core::measures::Dimensions;
 use select::{SelectionQueryArea, SelectionQueryResult};
 use std::iter;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use wgpu::util::new_instance_with_webgpu_detection;
 
 mod cache;
@@ -32,6 +34,9 @@ pub struct Renderer<'window> {
     /// The x-ray setting the cached select buffer was rendered under. Unlike
     /// geometry and cameras, x-ray has no dirty flag of its own, so we diff it.
     select_is_xray: bool,
+
+    /// Set once the GPU device is gone, along with everything allocated on it
+    is_lost: Arc<AtomicBool>,
 }
 
 impl<'window> Renderer<'window> {
@@ -42,9 +47,9 @@ impl<'window> Renderer<'window> {
         width: u32,
         height: u32,
     ) -> Self {
-        let instance = new_instance_with_webgpu_detection(&wgpu::InstanceDescriptor {
+        let instance = new_instance_with_webgpu_detection(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL,
-            ..Default::default()
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
         })
         .await;
 
@@ -54,6 +59,7 @@ impl<'window> Renderer<'window> {
                 power_preference: wgpu::PowerPreference::default(),
                 compatible_surface: Some(&surface),
                 force_fallback_adapter: false,
+                apply_limit_buckets: false,
             })
             .await
             .unwrap();
@@ -69,17 +75,31 @@ impl<'window> Renderer<'window> {
                     ..wgpu::Limits::downlevel_webgl2_defaults()
                 },
                 label: None,
+                default_queue: Default::default(),
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 trace: wgpu::Trace::Off,
                 memory_hints: Default::default(),
             })
             .await
             .unwrap();
 
+        // Unhandled, an error is fatal to the whole app, even when all it cost us
+        // was one draw call
+        device.on_uncaptured_error(Arc::new(|err: wgpu::Error| log::error!("GPU error: {err}")));
+        let is_lost = Arc::new(AtomicBool::new(false));
+        device.set_device_lost_callback({
+            let is_lost = is_lost.clone();
+            move |reason, message| {
+                log::warn!("GPU device lost ({reason:?}): {message}");
+                is_lost.store(true, Ordering::Relaxed);
+            }
+        });
+
         let surface_caps = surface.get_capabilities(&adapter);
         let mut format = surface_caps
             .formats
             .iter()
-            .find(|f| f.is_srgb())
+            .find(|f| f.has_srgb_suffix())
             .copied()
             .unwrap_or(surface_caps.formats[0]);
         let mut view_format = format;
@@ -97,6 +117,7 @@ impl<'window> Renderer<'window> {
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
+            color_space: wgpu::SurfaceColorSpace::Auto,
             width,
             height,
             present_mode: wgpu::PresentMode::AutoVsync,
@@ -116,8 +137,29 @@ impl<'window> Renderer<'window> {
             engine_ink: engines::ink::InkEngine::new(&ctx, (&ctx.settings.msaa_level).into()),
             engine_overlay: engines::overlay::OverlayEngine::new(&ctx),
             select_is_xray: false,
+            is_lost,
             ctx,
         }
+    }
+
+    /// Whether the GPU device was lost, e.g. to a driver reset. Nothing can be
+    /// drawn from then on, and the renderer needs to be replaced.
+    pub fn is_lost(&self) -> bool {
+        self.is_lost.load(Ordering::Relaxed)
+    }
+
+    /// Flags everything as needing to be uploaded again, for a renderer which is
+    /// taking over from another. Meshes and materials aren't included, as they
+    /// always upload the first time they're seen.
+    pub fn mark_all_dirty(state: &mut pp_core::State, editor: &mut pp_editor::Editor) {
+        state.meshes.values_mut().for_each(|mesh| mesh.uniform_dirty = true);
+        state.image_boxes.values_mut().for_each(|image_box| image_box.is_dirty = true);
+        state.text_boxes.values_mut().for_each(|text_box| text_box.is_dirty = true);
+        state.printing.is_dirty = true;
+        state.printing.elem_dirty = true;
+        editor.preferences.is_dirty = true;
+        // Cameras are uploaded along with their viewport's bounds
+        editor.layout.viewports.values_mut().for_each(|viewport| viewport.bounds.is_dirty = true);
     }
 
     /// Whether anything the select pass would rasterize has changed since the
@@ -175,7 +217,20 @@ impl<'window> Renderer<'window> {
 
     /// Draws all of the renderables to the screen in each viewport
     pub fn render(&self, state: &pp_core::State, editor: &pp_editor::Editor) {
-        let output = self.ctx.surface.get_current_texture().unwrap();
+        use wgpu::CurrentSurfaceTexture;
+        let output = match self.ctx.surface.get_current_texture() {
+            CurrentSurfaceTexture::Success(output) | CurrentSurfaceTexture::Suboptimal(output) => {
+                output
+            }
+            // Try again next frame
+            CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => {
+                self.ctx.configure_surface();
+                return;
+            }
+            CurrentSurfaceTexture::Timeout
+            | CurrentSurfaceTexture::Occluded
+            | CurrentSurfaceTexture::Validation => return,
+        };
         let view = output.texture.create_view(&wgpu::TextureViewDescriptor {
             format: (self.ctx.view_format != self.ctx.config.format)
                 .then_some(self.ctx.view_format),
@@ -195,6 +250,7 @@ impl<'window> Renderer<'window> {
                     } else {
                         &view
                     },
+                    depth_slice: None,
                     resolve_target: (self.ctx.settings.msaa_level
                         != gpu::settings::MSAALevel::None)
                         .then_some(&view),
@@ -213,6 +269,7 @@ impl<'window> Renderer<'window> {
                 }),
                 occlusion_query_set: None,
                 timestamp_writes: None,
+                multiview_mask: None,
             });
 
             // Iterate the active viewports and render their corresponding items
@@ -239,7 +296,7 @@ impl<'window> Renderer<'window> {
         }
 
         self.ctx.queue.submit(iter::once(encoder.finish()));
-        output.present();
+        self.ctx.queue.present(output);
     }
 
     /// Queries the selection manager to prepare the supplied rect.
@@ -308,6 +365,7 @@ impl RendererAttachmentTextures {
                     format: ctx.view_format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                     size: wgpu::Extent3d {
                         width: ctx.config.width,
                         height: ctx.config.height,
@@ -325,6 +383,7 @@ impl RendererAttachmentTextures {
                     format: gpu::Texture::DEPTH_FORMAT,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                     size: wgpu::Extent3d {
                         width: ctx.config.width,
                         height: ctx.config.height,
