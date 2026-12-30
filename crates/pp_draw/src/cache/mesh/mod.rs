@@ -304,8 +304,8 @@ impl MeshGPUVBOs {
 }
 
 impl MeshGPU {
-    pub const BATCH_BUFFER_LAYOUT_TRIS: &[wgpu::VertexBufferLayout<'static>] = &[
-        wgpu::VertexBufferLayout {
+    pub const BATCH_BUFFER_LAYOUT_TRIS: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_POS.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -313,8 +313,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 0,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_NOR.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -322,8 +322,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 1,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_VERT_FLAGS.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -331,8 +331,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 2,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_VERT_IDX.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -340,7 +340,7 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 3,
             }],
-        },
+        }),
     ];
 
     pub fn draw_tris(&self, _: &gpu::Context, render_pass: &mut wgpu::RenderPass) {
@@ -366,8 +366,10 @@ impl MeshGPU {
         })
     }
 
-    pub const BATCH_BUFFER_LAYOUT_EDIT_POINTS_INSTANCED: &[wgpu::VertexBufferLayout<'static>] = &[
-        wgpu::VertexBufferLayout {
+    pub const BATCH_BUFFER_LAYOUT_EDIT_POINTS_INSTANCED: &[Option<
+        wgpu::VertexBufferLayout<'static>,
+    >] = &[
+        Some(wgpu::VertexBufferLayout {
             array_stride: wgpu::VertexFormat::Float32x2.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -375,8 +377,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 0,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_POS.size(),
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[wgpu::VertexAttribute {
@@ -384,8 +386,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 1,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_VERT_FLAGS.size(),
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[wgpu::VertexAttribute {
@@ -393,8 +395,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 2,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_VERT_IDX.size(),
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[wgpu::VertexAttribute {
@@ -402,7 +404,7 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 3,
             }],
-        },
+        }),
     ];
 
     pub fn draw_edit_points_instanced(
@@ -435,8 +437,10 @@ impl MeshGPU {
         })
     }
 
-    pub const BATCH_BUFFER_LAYOUT_EDIT_LINES_INSTANCED: &[wgpu::VertexBufferLayout<'static>] = &[
-        wgpu::VertexBufferLayout {
+    pub const BATCH_BUFFER_LAYOUT_EDIT_LINES_INSTANCED: &[Option<
+        wgpu::VertexBufferLayout<'static>,
+    >] = &[
+        Some(wgpu::VertexBufferLayout {
             array_stride: wgpu::VertexFormat::Float32x2.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -444,8 +448,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 0,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size() * 2,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
@@ -460,8 +464,8 @@ impl MeshGPU {
                     shader_location: 2,
                 },
             ],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_EDGE_FLAGS.size(),
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[wgpu::VertexAttribute {
@@ -469,8 +473,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 3,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_EDGE_IDX.size(),
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[wgpu::VertexAttribute {
@@ -478,7 +482,7 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 4,
             }],
-        },
+        }),
     ];
 
     pub fn draw_edit_lines_instanced(
@@ -511,8 +515,8 @@ impl MeshGPU {
         })
     }
 
-    pub const BATCH_BUFFER_LAYOUT_FLAPS_INSTANCED: &[wgpu::VertexBufferLayout<'static>] = &[
-        wgpu::VertexBufferLayout {
+    pub const BATCH_BUFFER_LAYOUT_FLAPS_INSTANCED: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
+        Some(wgpu::VertexBufferLayout {
             array_stride: wgpu::VertexFormat::Float32x2.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -520,8 +524,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 0,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size() * 2,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[
@@ -536,10 +540,10 @@ impl MeshGPU {
                     shader_location: 2,
                 },
             ],
-        },
+        }),
         // `EdgeFlapInfo`: the flap's two top corners, then its flags. The bottom
         // two corners are the base edge, which the buffer above already carries.
-        wgpu::VertexBufferLayout {
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size() * 2
                 + MeshGPUVBOs::VERTEX_FORMAT_FLAP_FLAGS.size(),
             step_mode: wgpu::VertexStepMode::Instance,
@@ -560,8 +564,8 @@ impl MeshGPU {
                     shader_location: 5,
                 },
             ],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_EDGE_FLAGS.size(),
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[wgpu::VertexAttribute {
@@ -569,8 +573,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 6,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_EDGE_IDX.size(),
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &[wgpu::VertexAttribute {
@@ -578,7 +582,7 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 7,
             }],
-        },
+        }),
     ];
 
     pub fn draw_piece_flaps_instanced(
@@ -625,8 +629,8 @@ impl MeshGPU {
     /// Unlike the flap layouts this is self-contained rather than assembled from
     /// the shared edge buffers, because it is sorted by material rather than by
     /// piece loop.
-    pub const BATCH_BUFFER_LAYOUT_FLAP_OVERINK: &[wgpu::VertexBufferLayout<'static>] = &[
-        wgpu::VertexBufferLayout {
+    pub const BATCH_BUFFER_LAYOUT_FLAP_OVERINK: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
+        Some(wgpu::VertexBufferLayout {
             array_stride: wgpu::VertexFormat::Float32x2.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -634,8 +638,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 0,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_EDGE_POS.size() * 4
                 + MeshGPUVBOs::VERTEX_FORMAT_UV.size() * 2,
             step_mode: wgpu::VertexStepMode::Instance,
@@ -672,7 +676,7 @@ impl MeshGPU {
                     shader_location: 6,
                 },
             ],
-        },
+        }),
     ];
 
     /// Draws the overink of every tab on `material_id`'s faces, one piece bind
@@ -700,8 +704,8 @@ impl MeshGPU {
         })
     }
 
-    pub const BATCH_BUFFER_LAYOUT_SURFACE: &[wgpu::VertexBufferLayout<'static>] = &[
-        wgpu::VertexBufferLayout {
+    pub const BATCH_BUFFER_LAYOUT_SURFACE: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_POS.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -709,8 +713,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 0,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_NOR.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -718,8 +722,8 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 1,
             }],
-        },
-        wgpu::VertexBufferLayout {
+        }),
+        Some(wgpu::VertexBufferLayout {
             array_stride: MeshGPUVBOs::VERTEX_FORMAT_UV.size(),
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &[wgpu::VertexAttribute {
@@ -727,7 +731,7 @@ impl MeshGPU {
                 offset: 0,
                 shader_location: 2,
             }],
-        },
+        }),
     ];
 
     pub fn draw_surface(&self, _: &gpu::Context, render_pass: &mut wgpu::RenderPass) {

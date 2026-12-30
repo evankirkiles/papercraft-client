@@ -30,18 +30,11 @@ export default function BoundsPanel() {
     if (!engine) return;
     let raf: number;
     const tick = () => {
-      // `engine.attach()` allocates the GPU renderer asynchronously; until it
-      // resolves, calling any other method on the same wasm object races
-      // wasm-bindgen's reentrancy guard. Just retry next frame.
-      try {
-        const b = engine.get_mesh_bounds();
-        const key = `${b.width}|${b.depth}|${b.height}`;
-        if (key !== lastKey.current) {
-          lastKey.current = key;
-          setBounds(b);
-        }
-      } catch {
-        // ignore, retry next frame
+      const b = engine.get_mesh_bounds();
+      const key = `${b.width}|${b.depth}|${b.height}`;
+      if (key !== lastKey.current) {
+        lastKey.current = key;
+        setBounds(b);
       }
       raf = requestAnimationFrame(tick);
     };

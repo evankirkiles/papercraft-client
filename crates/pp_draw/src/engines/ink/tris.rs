@@ -44,7 +44,7 @@ impl TrisProgram {
             mask: !0,
             alpha_to_coverage_enabled: false,
         };
-        let multiview = None;
+        let multiview_mask = None;
         let cache = None;
 
         Self {
@@ -55,12 +55,12 @@ impl TrisProgram {
                 layout,
                 primitive,
                 multisample,
-                multiview,
+                multiview_mask,
                 cache,
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: gpu::Texture::DEPTH_FORMAT,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::Less,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Less),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),
@@ -72,12 +72,12 @@ impl TrisProgram {
                 layout,
                 primitive,
                 multisample,
-                multiview,
+                multiview_mask,
                 cache,
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: gpu::Texture::DEPTH_FORMAT,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::Greater,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
                 }),

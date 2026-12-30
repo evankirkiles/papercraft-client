@@ -144,17 +144,30 @@ impl App {
     /// Attaches the Rust app to a canvas in the DOM. This allocates all the
     /// GPU resources the app might need. Actually drawing frames in a loop
     /// can then be done with `requestAnimationFrame` and the `draw` method.
-    pub async fn attach(&mut self, canvas: JsValue) {
-        if self.renderer.borrow().is_some() {
-            return;
-        };
+    ///
+    /// This is not an `async fn`, as one would keep the app borrowed until the GPU
+    /// is ready, and any other call made from JS in the meantime would throw.
+    pub fn attach(&mut self, canvas: web_sys::HtmlCanvasElement) -> js_sys::Promise {
+        let is_attached = self.renderer.borrow().is_some();
+        if !is_attached {
+            pp_draw::Renderer::mark_all_dirty(&mut self.state.borrow_mut(), &mut self.editor);
+        }
+        let renderer = self.renderer.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            if !is_attached {
+                let (width, height) = (canvas.width(), canvas.height());
+                let target = wgpu::SurfaceTarget::Canvas(canvas);
+                let new_renderer = pp_draw::Renderer::new(target, width, height).await;
+                renderer.replace(Some(new_renderer));
+            }
+            Ok(JsValue::UNDEFINED)
+        })
+    }
 
-        let canvas: web_sys::HtmlCanvasElement =
-            canvas.dyn_into().expect("Failed to attach to canvas");
-        let (width, height) = (canvas.width(), canvas.height());
-        let target = wgpu::SurfaceTarget::Canvas(canvas);
-        let renderer = pp_draw::Renderer::new(target, width, height).await;
-        self.renderer.replace(Some(renderer));
+    /// Whether the GPU device was lost, meaning the app has to be unattached and
+    /// attached again before it can draw.
+    pub fn is_device_lost(&self) -> bool {
+        self.renderer.borrow().as_ref().is_some_and(|renderer| renderer.is_lost())
     }
 
     /// De-allocates all the GPU resources for the app

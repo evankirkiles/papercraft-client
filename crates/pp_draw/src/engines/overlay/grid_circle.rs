@@ -16,7 +16,7 @@ impl GridCircleProgram {
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: wgpu::VertexFormat::Float32x2.size(),
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &[wgpu::VertexAttribute {
@@ -24,7 +24,7 @@ impl GridCircleProgram {
                             offset: 0,
                             shader_location: 0,
                         }],
-                    }],
+                    })],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -53,15 +53,15 @@ impl GridCircleProgram {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: gpu::Texture::DEPTH_FORMAT,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: wgpu::StencilState::default(),
                     // A ground plane seen at a grazing angle is the one place
                     // slope-scaled offset earns its keep; the constant term is a
                     // no-op on a float depth target, so it's gone.
                     bias: wgpu::DepthBiasState { slope_scale: 0.9, ..Default::default() },
                 }),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             }),
         }

@@ -16,16 +16,16 @@ impl ToolSelectBoxProgram {
                 layout: Some(&ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("tool.select_box"),
                     bind_group_layouts: &[
-                        &ctx.shared.bind_group_layouts.settings,
-                        &ctx.shared.bind_group_layouts.viewport,
-                        &ctx.shared.bind_group_layouts.tool.select_box,
+                        Some(&ctx.shared.bind_group_layouts.settings),
+                        Some(&ctx.shared.bind_group_layouts.viewport),
+                        Some(&ctx.shared.bind_group_layouts.tool.select_box),
                     ],
-                    push_constant_ranges: &[],
+                    immediate_size: 0,
                 })),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
-                    buffers: &[wgpu::VertexBufferLayout {
+                    buffers: &[Some(wgpu::VertexBufferLayout {
                         array_stride: wgpu::VertexFormat::Float32x2.size(),
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &[wgpu::VertexAttribute {
@@ -33,7 +33,7 @@ impl ToolSelectBoxProgram {
                             offset: 0,
                             shader_location: 0,
                         }],
-                    }],
+                    })],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -57,8 +57,8 @@ impl ToolSelectBoxProgram {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: gpu::Texture::DEPTH_FORMAT,
-                    depth_write_enabled: false,
-                    depth_compare: wgpu::CompareFunction::Always,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::Always),
                     stencil: wgpu::StencilState::default(),
                     bias: Default::default(),
                 }),
@@ -67,7 +67,7 @@ impl ToolSelectBoxProgram {
                     mask: !0,
                     alpha_to_coverage_enabled: false,
                 },
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             }),
         }
