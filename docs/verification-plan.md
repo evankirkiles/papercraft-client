@@ -1,6 +1,21 @@
 # Verification and e2e tests
 
-**Status:** planned, nothing implemented.
+**Status:** the e2e path runs on macOS. Everything else is still planned.
+
+| Task                 | State                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| F1 Toolchain         | Playwright, `pnpm test:rs`, `pnpm test:e2e` and `ci.yml` are in. No Vitest yet              |
+| F2 Server seams      | done                                                                                        |
+| F3 Client seams      | done                                                                                        |
+| F4 Native pp_draw    | not started                                                                                 |
+| F5 Fixtures          | `cube.glb` and `cube-cut.glb` are in; `textured.glb` and `boxes.glb` aren't, nor is the PDO |
+| F6 Linux gate        | not run: `ci.yml` runs e2e on Ubuntu, so its first run answers it                           |
+| P0 E2E harness       | done                                                                                        |
+| P1 Selection, cuts   | mostly done; no paint select                                                                |
+| P2 Transform, camera | both navigation modes; no translate, rotate, scale or frame selection                       |
+| P4 File, print       | save and reopen, PDF page count; no page size or margins                                    |
+| P6 Multiplayer       | convergence, late join, undo; no concurrent edits or reconnect                              |
+| A–E, P3, P5, G       | not started                                                                                 |
 
 The goal: a pull request can't merge if it breaks editing, saving, printing or
 multiplayer. The work is split so most of it can run at the same time, with no
@@ -25,13 +40,15 @@ Chromium against the real WASM build and the real server:
 | Hardware WebGPU               | 4–6s | 61  | works       | 0.1s       |
 | SwiftShader (software) WebGPU | 3–5s | 17  | works       | 0.3–0.4s   |
 
-It settled four things:
+It, and building the harness, settled five things:
 
 - **Use full Chromium** (`channel: "chromium"`) with `--enable-unsafe-webgpu
 --use-webgpu-adapter=swiftshader`. Playwright's default headless shell loses
   the device and panics.
 - **Pixel baselines come from SwiftShader only.** Idle frames were identical
   within an adapter and different between adapters.
+- **Peers need separate browser processes.** Two contexts share a GPU process,
+  and with SwiftShader the second can wait forever for a device.
 - **Every test needs its own document id.** The server keeps sessions in memory,
   so one run's `scale_mesh(2)` leaked into the next.
 - **Linux is unproven.** Task F6 checks it before anything depends on it.
@@ -119,8 +136,8 @@ compares those by content.
 `textured.glb`, `boxes.glb` (text and image boxes) and `ditto-a4.pdo`. The GLBs
 are generated and small.
 
-`ditto-a4.pdo` (2.4MB) is a real Pepakura Designer 3 file and is already in
-place. Today it imports as 138 vertices, 272 faces, 408 edges, 151 cuts, 15
+`ditto-a4.pdo` (2.4MB) is a real Pepakura Designer 3 file. It isn't in the repo,
+because the model is someone else's work and needs permission to share. Today it imports as 138 vertices, 272 faces, 408 edges, 151 cuts, 15
 pieces, 2 images and 17 text boxes on 2 × 2 pages. All 816 unfolded vertices land
 within 0.001 mm of where Pepakura recorded them.
 
@@ -168,7 +185,7 @@ _Owns: `crates/pp_core/tests/`._
 
 ### B. pp_save formats
 
-_Needs: nothing to start; C4 for the GLB file tests. The PDO is ready._
+_Needs: nothing to start; C4 for the GLB file tests. The PDO needs permission or a stand-in._
 _Owns: `crates/pp_save/tests/`._
 
 - `.glb` save → load keeps meshes, cuts, flaps, piece transforms, materials, text

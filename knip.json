@@ -13,6 +13,10 @@
       "entry": ["*.ts"],
       "project": ["*.ts"]
     },
+    "e2e": {
+      "project": ["**/*.ts"],
+      "ignoreDependencies": ["@paperarium/editor"]
+    },
     "packages/editor": {
       "entry": ["app/main.tsx", "src/index.tsx"],
       "project": ["src/**/*.ts", "src/**/*.tsx"]

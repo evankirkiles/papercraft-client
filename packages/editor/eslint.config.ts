@@ -3,7 +3,7 @@ import { defineConfig } from "eslint/config";
 
 export default defineConfig([
   library,
-  { ignores: ["dist"] },
+  { ignores: ["dist", "dist-e2e"] },
   {
     files: ["**/*.ts", "**/*.tsx"],
     languageOptions: {
