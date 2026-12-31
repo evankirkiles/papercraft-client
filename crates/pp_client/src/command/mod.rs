@@ -82,18 +82,4 @@ impl MultiplayerCommandStack {
         log::info!("Connected to multiplayer server");
         Ok(())
     }
-
-    /// Disconnect from the multiplayer server
-    pub fn unsubscribe(&mut self) -> Result<(), JsValue> {
-        if let Some(sync) = self.sync.take() {
-            sync.close()?;
-            log::info!("Disconnected from multiplayer server");
-        }
-        Ok(())
-    }
-
-    /// Check if connected to a multiplayer server
-    pub fn is_subscribed(&self) -> bool {
-        self.sync.as_ref().map_or(false, |s| s.is_connected())
-    }
 }

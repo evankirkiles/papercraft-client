@@ -23,8 +23,3 @@ log.workspace = true
 paste.workspace = true
 wgpu.workspace = true
 slotmap.workspace = true
-
-[build-dependencies]
-anyhow.workspace = true
-fs_extra.workspace = true
-glob.workspace = true

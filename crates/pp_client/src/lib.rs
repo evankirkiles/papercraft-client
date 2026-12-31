@@ -298,7 +298,7 @@ impl App {
         self.text.layout(state);
         state.fit_pages_to_pieces();
         renderer.prepare(state, &mut self.editor, &mut self.text);
-        renderer.render(state, &self.editor);
+        renderer.render(&self.editor);
         Ok(())
     }
 
@@ -833,7 +833,7 @@ impl App {
         let key = keyboard::Key::Named(key);
         self.handle_event(&UserEvent::KeyboardInput(match pressed {
             PressedState::Pressed => event::KeyboardInputEvent::Down(key),
-            PressedState::Unpressed => event::KeyboardInputEvent::Up(key),
+            PressedState::Unpressed => event::KeyboardInputEvent::Up,
         }))
     }
 
@@ -847,7 +847,7 @@ impl App {
         let key = keyboard::Key::from_key_code(key);
         self.handle_event(&UserEvent::KeyboardInput(match pressed {
             PressedState::Pressed => event::KeyboardInputEvent::Down(key),
-            PressedState::Unpressed => event::KeyboardInputEvent::Up(key),
+            PressedState::Unpressed => event::KeyboardInputEvent::Up,
         }))
     }
 

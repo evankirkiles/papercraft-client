@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// The words and the style are the whole payload - they are what the document
 /// means, and any reader shapes the glyphs again from them out of the same
-/// bundled faces. Nothing about the rendering is stored.
+/// bundled faces. Nothing about the rendering is stored. Files written before
+/// text was shaped natively also carry the rendered glyphs, as `asset` and
+/// `image`, which are ignored.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct TextBoxExtra {
     /// The box's own stable id.
@@ -26,16 +28,6 @@ pub struct TextBoxExtra {
     pub bounds: Rect<f32>,
     /// Where the box sits on the pages (column-major).
     pub transform: [[f32; 4]; 4],
-    /// The rendered glyphs, from files written before text was shaped natively.
-    ///
-    /// Read and discarded. Kept as fields rather than dropped outright so an
-    /// older `.pp` still deserializes; they are never written again, so a file
-    /// loses its baked text rasters - and a good deal of its size - the first
-    /// time it is saved.
-    #[serde(default, skip_serializing)]
-    pub asset: Option<u64>,
-    #[serde(default, skip_serializing)]
-    pub image: Option<usize>,
 }
 
 /// Reads the document's text boxes, for storing in the save file.
@@ -52,8 +44,6 @@ pub fn save_text_boxes(state: &State) -> Vec<TextBoxExtra> {
             style: text_box.style.clone(),
             bounds: text_box.bounds,
             transform: text_box.transform.into(),
-            asset: None,
-            image: None,
         })
         .collect()
 }
@@ -130,16 +120,6 @@ mod tests {
         Command,
     };
 
-    fn png(width: u32, height: u32) -> Vec<u8> {
-        use image::ImageEncoder;
-        let mut bytes = Vec::new();
-        let pixels = vec![32u8; (width * height * 4) as usize];
-        image::codecs::png::PngEncoder::new(&mut bytes)
-            .write_image(&pixels, width, height, image::ExtendedColorType::Rgba8)
-            .expect("encode");
-        bytes
-    }
-
     fn round_trip(state: &State) -> State {
         let bytes = state.save().expect("save").to_binary().expect("to_binary");
         let file = SaveFile::from_reader(std::io::Cursor::new(bytes)).expect("reopen");
@@ -202,7 +182,6 @@ mod tests {
                 "asset":123456,"image":0}"#,
         )
         .expect("an older extra still deserializes");
-        assert_eq!(extra.asset, Some(123456));
 
         let mut state = State::default();
         load_text_boxes(&mut state, &[extra]);
@@ -238,8 +217,6 @@ mod tests {
             style: TextStyle::default(),
             bounds: Rect { x: -2.0, y: -0.5, width: 4.0, height: 1.0 },
             transform: Matrix4::from_translation(cgmath::Vector3::new(5.0, -7.0, 0.0)).into(),
-            asset: None,
-            image: None,
         };
 
         let mut state = State::default();

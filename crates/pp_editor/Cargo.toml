@@ -17,8 +17,3 @@ serde.workspace = true
 slotmap.workspace = true
 tsify.workspace = true
 wasm-bindgen.workspace = true
-
-[build-dependencies]
-anyhow.workspace = true
-fs_extra.workspace = true
-glob.workspace = true

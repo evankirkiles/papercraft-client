@@ -156,16 +156,6 @@ impl SyncManager {
     pub fn is_loaded(&self) -> bool {
         self.is_loaded.get()
     }
-
-    /// Check if the WebSocket is currently connected
-    pub fn is_connected(&self) -> bool {
-        self.ws.ready_state() == WebSocket::OPEN
-    }
-
-    /// Close the WebSocket connection
-    pub fn close(&self) -> Result<(), JsValue> {
-        self.ws.close()
-    }
 }
 
 impl Drop for SyncManager {

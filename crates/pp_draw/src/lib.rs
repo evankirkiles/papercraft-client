@@ -174,7 +174,7 @@ impl<'window> Renderer<'window> {
     }
 
     /// Draws all of the renderables to the screen in each viewport
-    pub fn render(&self, state: &pp_core::State, editor: &pp_editor::Editor) {
+    pub fn render(&self, editor: &pp_editor::Editor) {
         let output = self.ctx.surface.get_current_texture().unwrap();
         let view = output.texture.create_view(&wgpu::TextureViewDescriptor {
             format: (self.ctx.view_format != self.ctx.config.format)

@@ -72,8 +72,8 @@ importers:
         specifier: ~6.0.2
         version: 6.0.2
       wasm-pack:
-        specifier: ^0.15.0
-        version: 0.15.0
+        specifier: ^0.15.2
+        version: 0.15.2
 
   crates/pp_server: {}
 
@@ -6109,8 +6109,8 @@ packages:
     engines: {node: 20 || >=22}
     dev: true
 
-  /wasm-pack@0.15.0:
-    resolution: {integrity: sha512-DdqtGWc3+iFx+7lL7QU5LBWs7qMnwQSWxF0htSfE15sNa3roVwHjAkTm2JXgueU2GGfSwNqbq2EzyC2b/biKDA==}
+  /wasm-pack@0.15.2:
+    resolution: {integrity: sha512-Yh6K+QdOmFRPCYVA2PXmFSccjyXV1rLAMGJ8sPrQpc6FyDK2Y791UEHPjzWiK5iw3BtM+o5zPFqecnq8jvv1MQ==}
     engines: {node: '>=16'}
     hasBin: true
     requiresBuild: true

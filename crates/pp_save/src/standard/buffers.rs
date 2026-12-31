@@ -1,5 +1,5 @@
+use gltf_json as json;
 use gltf_json::validation::Checked;
-use gltf_json::{self as json, Value};
 
 /// Helper for building GLTF buffers, buffer views, and accessors
 pub struct GltfBufferBuilder {
