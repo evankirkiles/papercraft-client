@@ -4,6 +4,8 @@ import { createContext, PropsWithChildren, useContext } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
+import { getConnection } from "@/lib/connection";
+import { installTestHandle } from "@/lib/testHandle";
 
 export const EngineContext = createContext<PaperClient | undefined>(undefined);
 export const useEngine = () => useContext(EngineContext);
@@ -24,9 +26,12 @@ export function EngineProvider({ children }: PropsWithChildren) {
           (globalThis as unknown as { paperclient?: PaperClient }).paperclient =
             app;
         }
+        if (import.meta.env.DEV || import.meta.env.VITE_E2E) {
+          installTestHandle(app);
+        }
         // Connect to multiplayer server (to move out of here, eventually)
-        const URI = "ws://localhost:8080";
-        const config = new SyncConnectionConfig(URI, "Ekans-Letter");
+        const { server, doc } = getConnection();
+        const config = new SyncConnectionConfig(server, doc);
         app.load_live(config);
         return app;
       }),

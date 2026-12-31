@@ -53,7 +53,7 @@ pub(crate) enum MouseInputEvent {
 #[derive(Debug, Clone)]
 pub(crate) enum KeyboardInputEvent {
     Down(keyboard::Key),
-    Up(keyboard::Key),
+    Up,
 }
 
 #[derive(Debug, Clone)]

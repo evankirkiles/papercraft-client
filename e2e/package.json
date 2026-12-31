@@ -1,0 +1,21 @@
+{
+  "name": "@paperarium/e2e",
+  "version": "0.0.1",
+  "description": "End-to-end tests against the real WASM build and server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@paperarium/client": "workspace:*",
+    "@paperarium/editor": "workspace:*",
+    "@playwright/test": "^1.66.1",
+    "@repo/eslint-config": "workspace:*",
+    "@types/node": "^25.5.2",
+    "eslint": "^10.2.0",
+    "typescript": "~6.0.2"
+  }
+}

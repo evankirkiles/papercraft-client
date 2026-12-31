@@ -5,6 +5,7 @@ use slotmap::{new_key_type, SlotMap};
 
 pub mod bounds;
 pub mod commands;
+pub mod digest;
 pub mod id;
 pub mod material;
 pub mod measures;

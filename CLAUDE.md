@@ -52,6 +52,12 @@ pnpm typecheck               # TypeScript across all packages
 pnpm typecheck:rs            # cargo check (excludes pp_server)
 cargo check --workspace      # all Rust crates including pp_server
 
+# Test
+pnpm test:rs                 # Rust unit tests, on the host
+pnpm test:e2e                # Playwright against the real WASM and server
+pnpm test:e2e -- smoke       # ...only the specs matching a name
+cargo run --target host-tuple -p pp_save --example make_fixtures  # rebuild tests/fixtures/*.glb
+
 # Format
 pnpm format                  # Prettier for TS/CSS/MD
 cargo fmt                    # rustfmt for Rust

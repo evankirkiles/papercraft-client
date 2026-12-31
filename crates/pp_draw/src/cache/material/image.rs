@@ -5,7 +5,6 @@ use crate::gpu;
 
 #[derive(Clone, Debug)]
 pub struct ImageGPU {
-    image: wgpu::Texture,
     pub view: wgpu::TextureView,
 }
 
@@ -44,7 +43,7 @@ impl ImageGPU {
             wgpu::wgt::TextureDataOrder::LayerMajor,
             &img.pixels,
         );
-        Self { view: image.create_view(&Default::default()), image }
+        Self { view: image.create_view(&Default::default()) }
     }
 
     pub fn bind_group_layout_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {

@@ -1,7 +1,11 @@
 use pp_core::{Command, CommandType, State};
 use pp_protocol::{ClientMessage, ServerMessage};
 use pp_save::{load::Loadable, SaveFile};
-use std::{cell::RefCell, io::Cursor, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    io::Cursor,
+    rc::Rc,
+};
 use wasm_bindgen::{prelude::*, JsCast};
 use web_sys::{CloseEvent, ErrorEvent, MessageEvent, WebSocket};
 
@@ -25,6 +29,8 @@ impl SyncConnectionConfig {
 #[derive(Debug)]
 pub struct SyncManager {
     ws: WebSocket,
+    /// Set once the document sent on joining has been loaded
+    is_loaded: Rc<Cell<bool>>,
 }
 
 impl SyncManager {
@@ -40,6 +46,8 @@ impl SyncManager {
 
         // Clone references for closures
         let state_clone = Rc::clone(&state);
+        let is_loaded = Rc::new(Cell::new(false));
+        let is_loaded_clone = Rc::clone(&is_loaded);
         let doc_id_clone = config.doc_id.clone();
 
         // Handle incoming messages from server
@@ -59,6 +67,7 @@ impl SyncManager {
                         if let Ok(save_file) = SaveFile::from_reader(Cursor::new(state_bytes)) {
                             if let Ok(loaded_state) = State::load(save_file) {
                                 state_clone.replace(loaded_state);
+                                is_loaded_clone.set(true);
                                 log::info!("Loaded initial state from server");
                             }
                         }
@@ -125,7 +134,7 @@ impl SyncManager {
         ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
         on_open.forget(); // Keep the closure alive
 
-        Ok(Self { ws })
+        Ok(Self { ws, is_loaded })
     }
 
     /// Send a command to the server
@@ -143,14 +152,9 @@ impl SyncManager {
         Ok(())
     }
 
-    /// Check if the WebSocket is currently connected
-    pub fn is_connected(&self) -> bool {
-        self.ws.ready_state() == WebSocket::OPEN
-    }
-
-    /// Close the WebSocket connection
-    pub fn close(&self) -> Result<(), JsValue> {
-        self.ws.close()
+    /// Whether the document sent on joining has been loaded
+    pub fn is_loaded(&self) -> bool {
+        self.is_loaded.get()
     }
 }
 

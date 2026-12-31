@@ -33,6 +33,7 @@ pub struct DocumentSession {
     /// Broadcast channel for sending operations to all clients
     tx: broadcast::Sender<(String, Utf8Bytes)>,
     /// Storage backend
+    #[expect(dead_code, reason = "saving is turned off in `persist`")]
     store: Arc<dyn DocumentStore>,
     /// Track number of connected clients
     client_count: Arc<RwLock<usize>>,
@@ -256,6 +257,7 @@ impl DocumentSession {
     pub async fn persist(&self) -> Result<()> {
         let state = self.state.read().await;
         let save_file = state.save()?;
+        #[expect(unused_variables, reason = "saving is turned off below")]
         let bytes = save_file.to_binary()?;
         // self.store.save(&self.doc_id, &bytes).await?;
         // info!("Persisted document {} ({} bytes)", self.doc_id, bytes.len());

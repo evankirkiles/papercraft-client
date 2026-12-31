@@ -58,7 +58,18 @@ impl MultiplayerCommandStack {
         Ok(())
     }
 
+    /// How many commands can be undone and redone, respectively.
+    pub fn depth(&self) -> (usize, usize) {
+        let redos = self.commands.redos_available;
+        (self.commands.stack.len() - redos, redos)
+    }
+
     // ---- MULTIPLAYER SYNC ----
+
+    /// Whether the server's copy of the document has arrived.
+    pub fn is_loaded(&self) -> bool {
+        self.sync.as_ref().is_some_and(|sync| sync.is_loaded())
+    }
 
     /// Connect to a multiplayer server for real-time synchronization
     pub fn subscribe(
@@ -70,19 +81,5 @@ impl MultiplayerCommandStack {
         self.sync = Some(sync);
         log::info!("Connected to multiplayer server");
         Ok(())
-    }
-
-    /// Disconnect from the multiplayer server
-    pub fn unsubscribe(&mut self) -> Result<(), JsValue> {
-        if let Some(sync) = self.sync.take() {
-            sync.close()?;
-            log::info!("Disconnected from multiplayer server");
-        }
-        Ok(())
-    }
-
-    /// Check if connected to a multiplayer server
-    pub fn is_subscribed(&self) -> bool {
-        self.sync.as_ref().map_or(false, |s| s.is_connected())
     }
 }

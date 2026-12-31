@@ -2514,15 +2514,12 @@ checksum = "439ee305def115ba05938db6eb1644ff94165c5ab5e9420d1c1bcedbba909391"
 name = "pp_client"
 version = "0.0.1"
 dependencies = [
- "anyhow",
  "bitflags 2.13.1",
  "cfg-if",
  "cgmath",
  "compact_str",
  "console_error_panic_hook",
  "console_log",
- "futures",
- "glob",
  "js-sys",
  "log",
  "paste",
@@ -2547,20 +2544,16 @@ dependencies = [
 name = "pp_core"
 version = "0.0.1"
 dependencies = [
- "anyhow",
  "base64 0.22.1",
  "bitflags 2.13.1",
  "bytemuck",
  "cgmath",
- "fs_extra",
- "glob",
  "image",
  "itertools 0.14.0",
  "log",
  "serde",
  "slotmap",
  "stable-vec",
- "tobj",
  "tsify",
  "wasm-bindgen",
 ]
@@ -2569,15 +2562,12 @@ dependencies = [
 name = "pp_draw"
 version = "0.0.1"
 dependencies = [
- "anyhow",
  "bitflags 2.13.1",
  "bytemuck",
  "cfg-if",
  "cgmath",
  "cosmic-text",
  "etagere",
- "fs_extra",
- "glob",
  "hex_color",
  "log",
  "paste",
@@ -2592,10 +2582,7 @@ dependencies = [
 name = "pp_editor"
 version = "0.0.1"
 dependencies = [
- "anyhow",
  "cgmath",
- "fs_extra",
- "glob",
  "hex_color",
  "log",
  "pp_core",
@@ -2652,7 +2639,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.17",
  "tokio",
- "tokio-util",
  "tower",
  "tower-http",
  "tracing",
@@ -3512,9 +3498,9 @@ dependencies = [
 
 [[package]]
 name = "thread_local"
-version = "1.1.9"
+version = "1.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f60246a4944f24f6e018aa17cdeffb7818b76356965d03b07d6a9886e8962185"
+checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
 dependencies = [
  "cfg-if",
 ]
@@ -3573,12 +3559,6 @@ name = "tinyvec_macros"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
-
-[[package]]
-name = "tobj"
-version = "4.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04aca6092e5978e708ee784e8ab9b5cf3cdb598b28f99a2f257446e7081a7025"
 
 [[package]]
 name = "tokio"

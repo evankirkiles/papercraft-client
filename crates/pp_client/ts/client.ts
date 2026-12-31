@@ -51,6 +51,12 @@ export class PaperClient
   // without a round-trip into WASM. Kept in sync via `set_navigation_mode`.
   private navigationMode: NavigationMode = NavigationMode.Trackpad;
 
+  /**
+   * Whether the canvas is ready. Until it is, `attach` holds the engine
+   * borrowed, and calling anything else on it throws.
+   */
+  public attached = false;
+
   public editor: Editor = super.get_editor_snapshot();
 
   /**
@@ -80,6 +86,7 @@ export class PaperClient
 
     await super.attach(canvas);
     this._canvas = canvas;
+    this.attached = true;
 
     // Add event listeners to the canvas
     CANVAS_EVENTS.forEach((type) => {
@@ -123,6 +130,7 @@ export class PaperClient
   unattach() {
     if (!this.abortController) return;
     this.abortController?.abort();
+    this.attached = false;
     super.unattach();
   }
 

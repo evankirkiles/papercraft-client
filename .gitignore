@@ -1,5 +1,8 @@
 rs/
 dist/
+dist-e2e/
+playwright-report/
+test-results/
 node_modules/
 .DS_Store
 target/

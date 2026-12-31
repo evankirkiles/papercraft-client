@@ -18,6 +18,22 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "build:e2e": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist-e2e/**"]
+    },
+    "test:e2e": {
+      "dependsOn": ["^build:e2e"],
+      "passThroughEnv": [
+        "CI",
+        "DISPLAY",
+        "XAUTHORITY",
+        "E2E_PORT",
+        "GITHUB_*",
+        "PP_SERVER_BIN"
+      ],
+      "cache": false
+    },
     "preview": {
       "dependsOn": ["build"],
       "persistent": true,

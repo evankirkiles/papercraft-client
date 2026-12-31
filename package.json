@@ -13,6 +13,8 @@
     "dev": "turbo dev --",
     "build": "turbo build --cache-dir=.turbo --",
     "preview": "turbo preview --",
+    "test:rs": "cargo test --target host-tuple --workspace --exclude pp_draw --exclude pp_client",
+    "test:e2e": "turbo test:e2e --ui=stream --",
     "lint": "turbo lint --",
     "typecheck": "turbo typecheck --",
     "typecheck:rs": "cargo check --workspace --exclude pp_server",

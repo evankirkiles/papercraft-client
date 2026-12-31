@@ -174,7 +174,7 @@ impl<'window> Renderer<'window> {
     }
 
     /// Draws all of the renderables to the screen in each viewport
-    pub fn render(&self, state: &pp_core::State, editor: &pp_editor::Editor) {
+    pub fn render(&self, editor: &pp_editor::Editor) {
         let output = self.ctx.surface.get_current_texture().unwrap();
         let view = output.texture.create_view(&wgpu::TextureViewDescriptor {
             format: (self.ctx.view_format != self.ctx.config.format)
@@ -272,6 +272,11 @@ impl<'window> Renderer<'window> {
     /// selection actions they were queried with.
     pub fn select_poll(&mut self) {
         self.select.poll(&self.ctx);
+    }
+
+    /// Whether a selection query has yet to run its callback.
+    pub fn select_is_pending(&self) -> bool {
+        self.select.is_pending()
     }
 
     /// Updates the GPUContext for new dimensions

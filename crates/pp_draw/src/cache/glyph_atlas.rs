@@ -111,11 +111,6 @@ impl GlyphAtlas {
         (texture, view)
     }
 
-    /// The atlas's current side length, in texels.
-    pub fn size(&self) -> u32 {
-        self.size
-    }
-
     /// How many times the texture has been recreated; see [`Self::generation`].
     pub fn generation(&self) -> u32 {
         self.generation

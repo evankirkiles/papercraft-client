@@ -45,7 +45,6 @@ impl MaterialUniform {
 
 #[derive(Debug)]
 pub struct MaterialGPU {
-    buf: gpu::UniformBuf,
     bind_group: wgpu::BindGroup,
 }
 
@@ -90,7 +89,6 @@ impl MaterialGPU {
                     },
                 ],
             }),
-            buf,
         }
     }
 

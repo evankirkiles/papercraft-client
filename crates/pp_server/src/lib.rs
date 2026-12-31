@@ -39,6 +39,12 @@ impl Server {
 
     /// Start the server on the given address
     pub async fn run(self, addr: &str) -> anyhow::Result<()> {
+        self.serve(tokio::net::TcpListener::bind(addr).await?).await
+    }
+
+    /// Start the server on an already-bound listener, so the caller can bind to
+    /// port 0 and find out which one it got.
+    pub async fn serve(self, listener: tokio::net::TcpListener) -> anyhow::Result<()> {
         let server = Arc::new(self);
 
         // Start the periodic persistence task
@@ -51,10 +57,7 @@ impl Server {
             .layer(CorsLayer::permissive())
             .with_state(Arc::clone(&server));
 
-        info!("Server listening on {}", addr);
-
-        // Run the server
-        let listener = tokio::net::TcpListener::bind(addr).await?;
+        info!("Server listening on {}", listener.local_addr()?);
         axum::serve(listener, app).await?;
 
         Ok(())
