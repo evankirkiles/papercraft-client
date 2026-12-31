@@ -22,9 +22,11 @@ export default defineConfig({
     // Software rendering makes every machine draw the same thing.
     channel: "chromium",
     launchOptions: {
-      // On Linux the canvas only works if the rest of the page is composited
-      // with the same Vulkan driver, and only in a headed window. Machines
-      // without a display need `xvfb-run`.
+      // On Linux most setups draw a garbage canvas and then lose the device. A
+      // headed window with the page composited on the CPU works.
+      // Machines without a display need `xvfb-run`, with a screen big enough
+      // that the X pointer, which starts at its centre, is outside the window:
+      // its moves would land in the middle of the tests' own. See ci.yml.
       headless: !IS_LINUX,
       args: [
         "--enable-unsafe-webgpu",
@@ -32,9 +34,8 @@ export default defineConfig({
         ...(IS_LINUX
           ? [
               "--ignore-gpu-blocklist",
-              "--enable-features=Vulkan",
-              "--use-vulkan=swiftshader",
-              "--use-angle=vulkan",
+              "--disable-gpu-compositing",
+              "--window-position=0,0",
             ]
           : []),
       ],

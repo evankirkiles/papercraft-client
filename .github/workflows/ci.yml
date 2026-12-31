@@ -40,7 +40,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @paperarium/e2e exec playwright install --with-deps chromium
       # Also builds the WASM, which the two checks after it need the generated types from
-      - run: xvfb-run -a pnpm test:e2e
+      # The big screen keeps the X pointer, at its centre, off the browser window
+      - run: xvfb-run -a -s "-screen 0 3200x2400x24" pnpm test:e2e
       - run: pnpm typecheck
         if: ${{ !cancelled() }}
       - run: pnpm lint

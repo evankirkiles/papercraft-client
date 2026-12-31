@@ -51,9 +51,13 @@ It, and building the harness, settled five things:
   and with SwiftShader the second can wait forever for a device.
 - **Every test needs its own document id.** The server keeps sessions in memory,
   so one run's `scale_mesh(2)` leaked into the next.
-- **Linux needs a headed browser and SwiftShader's Vulkan driver** for the whole
-  page, not just WebGPU. Of 11 setups tried on a GitHub runner, every headless
-  one drew garbage or lost the device, and so did Mesa's lavapipe.
+- **Linux needs care on two counts.** Many flag sets draw a garbage canvas and
+  then lose the device on a GitHub runner, and some only pass once Mesa's Vulkan
+  drivers are installed. A headed browser that composites the page on the CPU
+  (`--disable-gpu-compositing`) needs nothing extra; the same flags headless
+  fail. A headed browser also gets moves from the real X pointer, which corrupt
+  drags, so CI's virtual screen is big enough to keep it off the window. That
+  setup passed three full suites in a row.
 
 ## Principles
 
