@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
+const IS_LINUX = process.platform === "linux";
 const PORT = Number(process.env.E2E_PORT ?? 4173);
 
 export default defineConfig({
@@ -21,7 +22,22 @@ export default defineConfig({
     // Software rendering makes every machine draw the same thing.
     channel: "chromium",
     launchOptions: {
-      args: ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader"],
+      // On Linux the canvas only works if the rest of the page is composited
+      // with the same Vulkan driver, and only in a headed window. Machines
+      // without a display need `xvfb-run`.
+      headless: !IS_LINUX,
+      args: [
+        "--enable-unsafe-webgpu",
+        "--use-webgpu-adapter=swiftshader",
+        ...(IS_LINUX
+          ? [
+              "--ignore-gpu-blocklist",
+              "--enable-features=Vulkan",
+              "--use-vulkan=swiftshader",
+              "--use-angle=vulkan",
+            ]
+          : []),
+      ],
     },
     viewport: { width: 1000, height: 700 },
     deviceScaleFactor: 1,

@@ -9,7 +9,7 @@
 | F3 Client seams      | done                                                                                        |
 | F4 Native pp_draw    | not started                                                                                 |
 | F5 Fixtures          | `cube.glb` and `cube-cut.glb` are in; `textured.glb` and `boxes.glb` aren't, nor is the PDO |
-| F6 Linux gate        | not run: `ci.yml` runs e2e on Ubuntu, so its first run answers it                           |
+| F6 Linux gate        | done: SwiftShader works, headed under Xvfb                                                  |
 | P0 E2E harness       | done                                                                                        |
 | P1 Selection, cuts   | mostly done; no paint select                                                                |
 | P2 Transform, camera | both navigation modes; no translate, rotate, scale or frame selection                       |
@@ -51,7 +51,9 @@ It, and building the harness, settled five things:
   and with SwiftShader the second can wait forever for a device.
 - **Every test needs its own document id.** The server keeps sessions in memory,
   so one run's `scale_mesh(2)` leaked into the next.
-- **Linux is unproven.** Task F6 checks it before anything depends on it.
+- **Linux needs a headed browser and SwiftShader's Vulkan driver** for the whole
+  page, not just WebGPU. Of 11 setups tried on a GitHub runner, every headless
+  one drew garbage or lost the device, and so did Mesa's lavapipe.
 
 ## Principles
 

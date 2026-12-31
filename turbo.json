@@ -24,7 +24,14 @@
     },
     "test:e2e": {
       "dependsOn": ["^build:e2e"],
-      "passThroughEnv": ["CI", "E2E_PORT", "GITHUB_*", "PP_SERVER_BIN"],
+      "passThroughEnv": [
+        "CI",
+        "DISPLAY",
+        "XAUTHORITY",
+        "E2E_PORT",
+        "GITHUB_*",
+        "PP_SERVER_BIN"
+      ],
       "cache": false
     },
     "preview": {
